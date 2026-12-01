@@ -250,51 +250,35 @@
   .msg.error{color:var(--error);}
   #cargando-detalle{color:var(--texto-3); padding:60px 0; text-align:center;}
 
-  /* Va debajo del calendario (columna angosta, ~300px) — por eso se
-     apila: imagen arriba, controles abajo, todo centrado. */
+  /* Imágenes para compartir: dos cuadros lado a lado bajo el calendario.
+     Se sube haciendo clic o arrastrando una imagen encima. */
   #calendario-imagen{margin-top:16px; padding-top:16px; border-top:1px solid var(--borde);}
-  #calendario-imagen .reflexion-label{text-align:center; margin-bottom:10px;}
-  #calendario-imagen .reflexion-acciones{justify-content:center;}
-  .imagen-compartir-edit{
-    padding:12px; border:1px dashed var(--borde); border-radius:10px; background:var(--suave);
-    display:flex; flex-direction:column; align-items:center; text-align:center; gap:10px;
+  #calendario-imagen .reflexion-label{text-align:center; margin-bottom:8px;}
+  .img-par{display:flex; gap:12px; justify-content:center; align-items:flex-start;}
+  .img-etq{font-size:11px; font-weight:700; color:var(--texto-3); text-transform:uppercase; letter-spacing:.03em; margin-bottom:6px;}
+  .img-slot{
+    position:relative; width:120px; border-radius:10px; overflow:hidden; cursor:pointer;
+    background:var(--suave); outline-offset:2px;
   }
-  .imagen-compartir-preview{
-    width:150px; height:267px; object-fit:cover; border-radius:8px; display:block;
-    box-shadow:0 1px 4px rgba(0,0,0,.15);
+  .img-slot.v{aspect-ratio:9/16;}
+  .img-slot.c{aspect-ratio:1189/1323;}
+  .img-slot img{width:100%; height:100%; object-fit:cover; display:block; box-shadow:0 1px 4px rgba(0,0,0,.15);}
+  .img-slot.vacio{
+    border:2px dashed var(--borde); display:flex; flex-direction:column; align-items:center;
+    justify-content:center; gap:6px; color:var(--texto-3); font-size:12px; text-align:center; padding:6px;
   }
-  .imagen-compartir-vacia{
-    width:150px; height:267px; box-sizing:border-box;
-    font-size:12px; color:var(--texto-3); background:var(--suave); border-radius:8px;
-    padding:10px; text-align:center; display:flex; align-items:center; justify-content:center;
+  .img-slot.vacio b{font-size:26px; color:var(--dorado-texto); line-height:1;}
+  .img-slot .hov{
+    position:absolute; inset:0; background:rgba(1,29,58,.62); color:#fff; font-weight:700; font-size:13px;
+    display:flex; align-items:center; justify-content:center; opacity:0; transition:opacity .15s;
   }
-  .imagen-compartir-controles{width:100%;}
-  .imagen-compartir-input{font-size:13px; margin:0 auto 8px; display:block; max-width:100%;}
-  .subir-imagen-btn{
-    background:var(--boton); color:#fff; border:none;
-    padding:9px 14px; border-radius:8px; font-size:13px; cursor:pointer; font-weight:600;
-  }
-  .subir-imagen-btn:disabled{opacity:.6; cursor:default;}
-  .msg-imagen{font-size:13px; display:block; margin-top:6px;}
-  .msg-imagen.ok{color:var(--ok);}
-  .msg-imagen.error{color:var(--error);}
-  .imagen-compartir-ayuda{font-size:12px; color:var(--texto-3); margin-top:6px; line-height:1.4;}
-  .imagen-cuadrada{margin-top:18px; padding-top:14px; border-top:1px solid var(--borde);}
-  .imagen-cuadrada-fila{display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap;}
-  .imagen-cuadrada-preview, .imagen-cuadrada-vacia{
-    width:150px; box-sizing:border-box; border-radius:8px; flex:0 0 auto;
-  }
-  .imagen-cuadrada-vacia{height:150px;}
-  .imagen-cuadrada-preview{height:auto; max-height:220px; object-fit:contain; box-shadow:0 1px 4px rgba(0,0,0,.15);}
-  .imagen-cuadrada-vacia{
-    font-size:12px; color:var(--texto-3); background:var(--suave); padding:10px; text-align:center;
-    display:flex; align-items:center; justify-content:center;
-  }
-  .imagen-cuadrada-controles{flex:1 1 180px; min-width:0;}
-  .imagen-cuadrada-controles input[type=file]{font-size:13px; max-width:100%; margin-bottom:8px;}
-  .msg-cuadrada{font-size:13px;}
-  .msg-cuadrada.ok{color:var(--ok);}
-  .msg-cuadrada.error{color:var(--error);}
+  .img-slot:hover .hov, .img-slot:focus-visible .hov{opacity:1;}
+  .img-slot.arrastrando{outline:2px dashed var(--dorado-texto);}
+  .img-slot.arrastrando .hov{opacity:1;}
+  .img-slot.subiendo{cursor:progress; opacity:.6;}
+  .msg-imagenes{font-size:12px; text-align:center; margin-top:8px; min-height:16px; color:var(--texto-3);}
+  .msg-imagenes.ok{color:var(--ok);}
+  .msg-imagenes.error{color:var(--error);}
 </style>
 </head>
 <body>
@@ -543,32 +527,44 @@
   // espacio al texto y al video.
   function pintarImagenCompartir(dia) {
     const cont = document.getElementById("calendario-imagen");
+    const slot = (tipo, url) => `
+      <div class="img-slot ${tipo} ${url ? "lleno" : "vacio"}" data-tipo="${tipo}" tabindex="0" role="button"
+           title="${url ? "Clic o arrastra otra imagen para cambiarla" : "Clic o arrastra una imagen para subirla"}">
+        ${url ? `<img src="${url}" alt="Imagen ${tipo === "v" ? "vertical" : "cuadrada"}">`
+              : `<b>＋</b><span>Haz clic o arrastra aquí</span>`}
+        <div class="hov">${url ? "Cambiar" : "Subir"}</div>
+        <input type="file" accept="image/*" hidden>
+      </div>`;
     cont.innerHTML = `
-      <label class="reflexion-label">Imagen para compartir</label>
-      <div class="imagen-compartir-edit">
-        ${dia.imagenCompartir
-          ? `<img class="imagen-compartir-preview" src="${dia.imagenCompartir}" alt="Imagen para compartir">`
-          : `<div class="imagen-compartir-vacia">Sin imagen propia — usa el video de fondo</div>`}
-        <div class="imagen-compartir-controles">
-          <input type="file" accept="image/*" class="imagen-compartir-input" id="imagen-compartir-input">
-          <div class="reflexion-acciones">
-            <button type="button" class="subir-imagen-btn">Subir imagen</button>
-            <span class="msg-imagen"></span>
-          </div>
-          <div class="imagen-compartir-ayuda">Se recorta sola a formato vertical (1080×1920 px) — sube cualquier foto y ella la ajusta.</div>
-        </div>
+      <label class="reflexion-label">Imágenes para compartir</label>
+      <div class="img-par">
+        <div class="img-col"><div class="img-etq">Vertical</div>${slot("v", dia.imagenCompartir)}</div>
+        <div class="img-col"><div class="img-etq">Cuadrada</div>${slot("c", dia.imagenCuadrada)}</div>
       </div>
+      <div class="msg-imagenes"></div>
     `;
-    cont.querySelector(".subir-imagen-btn").addEventListener("click", () => {
-      const input = cont.querySelector(".imagen-compartir-input");
-      const archivo = input.files && input.files[0];
-      const msg = cont.querySelector(".msg-imagen");
-      if (!archivo) {
-        msg.textContent = "Primero elige una imagen.";
-        msg.className = "msg-imagen error";
-        return;
-      }
-      subirImagenCompartir(dia.fila, archivo);
+    cont.querySelectorAll(".img-slot").forEach((el) => {
+      const input = el.querySelector("input");
+      const tipo = el.dataset.tipo;
+      const elegir = (archivo) => {
+        if (!archivo) return;
+        if (!archivo.type.startsWith("image/")) {
+          const m = cont.querySelector(".msg-imagenes");
+          m.textContent = "Ese archivo no es una imagen."; m.className = "msg-imagenes error";
+          return;
+        }
+        subirImagenSlot(dia.fila, archivo, tipo, el);
+      };
+      el.addEventListener("click", () => { if (!el.classList.contains("subiendo")) input.click(); });
+      el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
+      input.addEventListener("click", (e) => e.stopPropagation());
+      input.addEventListener("change", () => { elegir(input.files[0]); input.value = ""; });
+      el.addEventListener("dragover", (e) => { e.preventDefault(); el.classList.add("arrastrando"); });
+      el.addEventListener("dragleave", () => el.classList.remove("arrastrando"));
+      el.addEventListener("drop", (e) => {
+        e.preventDefault(); el.classList.remove("arrastrando");
+        elegir(e.dataTransfer.files && e.dataTransfer.files[0]);
+      });
     });
   }
 
@@ -614,21 +610,16 @@
             </summary>
               <div class="reflexion-editor campo-editor" contenteditable="true">${prepararTextoParaEditor(dia.reflexion)}</div>
           </details>
-          <div class="imagen-cuadrada">
-            <label class="reflexion-label">Imagen cuadrada</label>
-            <div class="imagen-cuadrada-fila">
-              ${dia.imagenCuadrada
-                ? `<img class="imagen-cuadrada-preview" src="${dia.imagenCuadrada}" alt="Imagen cuadrada">`
-                : `<div class="imagen-cuadrada-vacia">Sin imagen cuadrada</div>`}
-              <div class="imagen-cuadrada-controles">
-                <input type="file" accept="image/*" class="imagen-cuadrada-input">
-                <div class="reflexion-acciones">
-                  <button type="button" class="subir-cuadrada-btn guardar-campo-btn">Subir imagen</button>
-                  <span class="msg-cuadrada"></span>
-                </div>
-                <div class="imagen-compartir-ayuda">Se sube con su proporción original, sin recortar (solo se comprime).</div>
+          <div class="copy-redes">
+            <div class="reflexion-label campo-encabezado">
+              <span>Copy redes <span class="msg-campo"></span></span>
+              <div class="reflexion-toolbar">
+                <button type="button" class="fmt-btn fmt-expandir" title="Ver todo el texto / contraer" aria-label="Expandir">⤢</button>
+                <button type="button" class="fmt-btn copiar-copy-btn" title="Copiar el texto" aria-label="Copiar">📋</button>
+                <button type="button" class="fmt-btn guardar-campo-btn guardar-icono guardar-copy-btn" title="Guardar" aria-label="Guardar">💾</button>
               </div>
             </div>
+            <textarea class="copy-redes-texto" placeholder="Escribe aquí el texto para publicar en redes…">${escaparHTML(dia.copyRedes || "")}</textarea>
           </div>
         </div>
         <div class="detalle-video">
@@ -657,17 +648,6 @@
               <input type="url" placeholder="Pega aquí el enlace del video en pexels.com" required>
               <button type="submit">Usar este video</button>
             </form>
-          </div>
-          <div class="copy-redes">
-            <div class="reflexion-label campo-encabezado">
-              <span>Copy redes <span class="msg-campo"></span></span>
-              <div class="reflexion-toolbar">
-                <button type="button" class="fmt-btn fmt-expandir" title="Ver todo el texto / contraer" aria-label="Expandir">⤢</button>
-                <button type="button" class="fmt-btn copiar-copy-btn" title="Copiar el texto" aria-label="Copiar">📋</button>
-                <button type="button" class="fmt-btn guardar-campo-btn guardar-icono guardar-copy-btn" title="Guardar" aria-label="Guardar">💾</button>
-              </div>
-            </div>
-            <textarea class="copy-redes-texto" placeholder="Escribe aquí el texto para publicar en redes…">${escaparHTML(dia.copyRedes || "")}</textarea>
           </div>
         </div>
       </div>
@@ -718,21 +698,6 @@
       const url = input.value.trim();
       if (url) usarVideoPorUrl(url, dia.fila, dia.fechaISO);
     });
-    // --- Imagen cuadrada (1080×1080) para redes ---------------------------
-    const bloqueCuadrada = detalle.querySelector(".imagen-cuadrada");
-    if (bloqueCuadrada) {
-      bloqueCuadrada.querySelector(".subir-cuadrada-btn").addEventListener("click", () => {
-        const archivo = bloqueCuadrada.querySelector(".imagen-cuadrada-input").files[0];
-        const msgC = bloqueCuadrada.querySelector(".msg-cuadrada");
-        if (!archivo) {
-          msgC.textContent = "Primero elige una imagen.";
-          msgC.className = "msg-cuadrada error";
-          return;
-        }
-        subirImagenCuadrada(dia.fila, archivo, bloqueCuadrada);
-      });
-    }
-
     // --- Copy para redes (texto plano, sin formato) -----------------------
     const bloqueCopy = detalle.querySelector(".copy-redes");
     if (bloqueCopy) {
@@ -1023,61 +988,35 @@
     });
   }
 
-  async function subirImagenCompartir(fila, archivo) {
-    const msg = document.querySelector(".msg-imagen");
-    if (msg) { msg.textContent = "Procesando imagen…"; msg.className = "msg-imagen"; }
-    const boton = document.querySelector(".subir-imagen-btn");
-    if (boton) boton.disabled = true;
+  // Sube una imagen (vertical "v" o cuadrada "c") al hacer clic o arrastrar
+  // sobre su cuadro. Ninguna se recorta: solo se comprime (ver
+  // recortarAFormatoCompartir sin tamaño).
+  async function subirImagenSlot(fila, archivo, tipo, slot) {
+    const msg = document.querySelector("#calendario-imagen .msg-imagenes");
+    const hov = slot.querySelector(".hov");
+    slot.classList.add("subiendo");
+    const poner = (t, cls) => { if (msg) { msg.textContent = t; msg.className = "msg-imagenes " + (cls || ""); } };
+    poner("Procesando imagen…");
     try {
-      const recortada = await recortarAFormatoCompartir(archivo);
-      if (msg) msg.textContent = "Subiendo…";
-      const base64 = await blobABase64(recortada);
-      const datos = await peticionConReintento(URL_BACKEND, {
-        method: "POST",
-        body: JSON.stringify({
-          password: PASSWORD, accion: "subirImagen", fila,
-          datosBase64: base64, nombreArchivo: "imagen.jpg",
-        }),
-      });
+      const procesada = await recortarAFormatoCompartir(archivo);
+      poner("Subiendo…");
+      const base64 = await blobABase64(procesada);
+      const cuerpo = { password: PASSWORD, accion: "subirImagen", fila, datosBase64: base64, nombreArchivo: "imagen.jpg" };
+      if (tipo === "c") cuerpo.tipo = "cuadrada";
+      const datos = await peticionConReintento(URL_BACKEND, { method: "POST", body: JSON.stringify(cuerpo) });
       if (!datos.ok) throw new Error(datos.error || "Error al subir la imagen");
-      if (msg) { msg.textContent = "¡Lista!"; msg.className = "msg-imagen ok"; }
-      const anterior = document.querySelector(".imagen-compartir-preview, .imagen-compartir-vacia");
-      if (anterior) {
-        anterior.outerHTML = `<img class="imagen-compartir-preview" src="${datos.url}" alt="Imagen para compartir">`;
-      }
+      poner("¡Lista!", "ok");
+      slot.classList.remove("vacio"); slot.classList.add("lleno");
+      const previa = slot.querySelector("img, b, span");
+      slot.querySelectorAll("img, b, span").forEach((n) => n.remove());
+      const img = document.createElement("img");
+      img.src = datos.url; img.alt = tipo === "v" ? "Imagen vertical" : "Imagen cuadrada";
+      slot.insertBefore(img, hov);
+      hov.textContent = "Cambiar";
     } catch (e) {
-      if (msg) { msg.textContent = "No se pudo subir: " + e.message; msg.className = "msg-imagen error"; }
+      poner("No se pudo subir: " + e.message, "error");
     } finally {
-      if (boton) boton.disabled = false;
-    }
-  }
-
-  async function subirImagenCuadrada(fila, archivo, bloque) {
-    const msg = bloque.querySelector(".msg-cuadrada");
-    const boton = bloque.querySelector(".subir-cuadrada-btn");
-    msg.textContent = "Procesando imagen…"; msg.className = "msg-cuadrada";
-    boton.disabled = true;
-    try {
-      const recortada = await recortarAFormatoCompartir(archivo); // sin recorte
-      msg.textContent = "Subiendo…";
-      const base64 = await blobABase64(recortada);
-      const datos = await peticionConReintento(URL_BACKEND, {
-        method: "POST",
-        body: JSON.stringify({
-          password: PASSWORD, accion: "subirImagen", tipo: "cuadrada", fila,
-          datosBase64: base64, nombreArchivo: "imagen.jpg",
-        }),
-      });
-      if (!datos.ok) throw new Error(datos.error || "Error al subir la imagen");
-      msg.textContent = "¡Lista!"; msg.className = "msg-cuadrada ok";
-      const anterior = bloque.querySelector(".imagen-cuadrada-preview, .imagen-cuadrada-vacia");
-      if (anterior) {
-        anterior.outerHTML = `<img class="imagen-cuadrada-preview" src="${datos.url}" alt="Imagen cuadrada">`;
-      }
-    } catch (e) {
-      msg.textContent = "No se pudo subir: " + e.message; msg.className = "msg-cuadrada error";
-    } finally {
-      boton.disabled = false;
+      slot.classList.remove("subiendo");
     }
   }
 
