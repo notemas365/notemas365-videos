@@ -98,6 +98,12 @@
   .cal-dia.aprobado{background:var(--ok); color:#fff; font-weight:700;}
   .cal-dia.hoy{border-color:var(--dorado);}
   .cal-dia.seleccionado{border-color:var(--azul); font-weight:700;}
+  .barra-piezas{position:absolute; left:7px; right:7px; bottom:3px; height:3px; border-radius:2px; background:rgba(128,128,128,.28); overflow:hidden; font-style:normal;}
+  .barra-piezas i{display:block; height:100%; border-radius:2px;}
+  .barra-piezas .completa{background:var(--ok);}
+  .barra-piezas .parcial{background:#e0a030;}
+  .cal-dia.aprobado .barra-piezas{background:rgba(255,255,255,.3);}
+  .cal-dia.aprobado .barra-piezas i{background:#fff;}
   .cal-dia.sin-nuevo{border:2px dashed #d9822b; background:#fff3e6;}
   .cal-dia.sin-nuevo.aprobado{background:var(--ok); border-color:#d9822b;}
   .cal-dia.sin-nuevo.seleccionado{border-style:solid; border-color:var(--azul);}
@@ -324,6 +330,8 @@
 
   let PASSWORD = "";
   let aprobadosSet = new Set();
+  let piezasPorDia = {}; // { 'yyyy-mm-dd': [vertical, cuadrada, copy] } con 1/0, del backend
+  let diaActual = null;  // día que se está editando en el panel
   let resumenVersiculos = null; // { total, fechaInicio, ultimaFecha, restantes } del backend
   let mesMostrado = new Date(); // primer día del mes que se está viendo
   mesMostrado.setDate(1);
@@ -396,6 +404,7 @@
     if (!datos.ok) throw new Error(datos.error || "Error desconocido");
     aprobadosSet = new Set(datos.aprobados);
     resumenVersiculos = datos.versiculos || null;
+    piezasPorDia = datos.piezas || {};
     pintarAvisoVersiculos();
   }
 
@@ -497,6 +506,19 @@
         celda.title = "Repite un versículo ya usado";
       }
       celda.textContent = dia;
+      const piezas = piezasPorDia[fechaISO];
+      if (piezas) {
+        const hechas = piezas.reduce((a, b) => a + b, 0);
+        if (hechas > 0) {
+          const faltan = ["imagen vertical", "imagen cuadrada", "copy"].filter((_, i) => !piezas[i]);
+          const barra = document.createElement("i");
+          barra.className = "barra-piezas";
+          barra.innerHTML = `<i class="${hechas === 3 ? "completa" : "parcial"}" style="width:${Math.round(hechas / 3 * 100)}%"></i>`;
+          celda.appendChild(barra);
+          const aviso = hechas === 3 ? "Completo: imágenes y copy" : "Falta: " + faltan.join(", ");
+          celda.title = celda.title ? celda.title + " · " + aviso : aviso;
+        }
+      }
       celda.addEventListener("click", () => seleccionarDia(fechaISO));
       grid.appendChild(celda);
     }
@@ -574,7 +596,16 @@
     return String(texto).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
 
+  // Mantiene la barrita del calendario al día después de subir una imagen
+  // o guardar el copy, sin volver a pedir nada al backend.
+  function actualizarPiezas() {
+    if (!diaActual) return;
+    piezasPorDia[diaActual.fechaISO] = [diaActual.imagenCompartir, diaActual.imagenCuadrada, (diaActual.copyRedes || "").trim()].map((x) => (x ? 1 : 0));
+    pintarCalendario();
+  }
+
   function pintarDetalle(dia) {
+    diaActual = dia;
     const detalle = document.getElementById("detalle");
     const fechaCap = dia.fecha.charAt(0).toUpperCase() + dia.fecha.slice(1);
     const etiquetaOrigen = dia.origen === "subido" ? "📤 Video propio"
@@ -1006,6 +1037,10 @@
       const datos = await peticionConReintento(URL_BACKEND, { method: "POST", body: JSON.stringify(cuerpo) });
       if (!datos.ok) throw new Error(datos.error || "Error al subir la imagen");
       poner("¡Lista!", "ok");
+      if (diaActual && diaActual.fila === fila) {
+        if (tipo === "c") diaActual.imagenCuadrada = datos.url; else diaActual.imagenCompartir = datos.url;
+        actualizarPiezas();
+      }
       slot.classList.remove("vacio"); slot.classList.add("lleno");
       const previa = slot.querySelector("img, b, span");
       slot.querySelectorAll("img, b, span").forEach((n) => n.remove());
@@ -1048,6 +1083,7 @@
       });
       if (!datos.ok) throw new Error(datos.error || "Error al guardar el copy");
       if (msg) { msg.textContent = "¡Guardado!"; msg.className = "msg-campo ok"; }
+      if (diaActual && diaActual.fila === fila) { diaActual.copyRedes = copy; actualizarPiezas(); }
       return true;
     } catch (e) {
       if (msg) { msg.textContent = "No se pudo guardar: " + e.message; msg.className = "msg-campo error"; }
