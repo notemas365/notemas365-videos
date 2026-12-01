@@ -289,6 +289,7 @@
   .vista-pie{display:flex; gap:8px; justify-content:flex-end; align-items:center;}
   .vista-pie small{margin-right:auto; color:var(--texto-3); font-size:12px;}
   .vista-pie .fmt-btn{width:34px; height:34px; padding:0; display:inline-flex; align-items:center; justify-content:center; text-decoration:none;}
+  .vc-ayuda{font-size:12px; color:var(--texto-2); line-height:1.35;}
   .vc-msg{font-size:11px; color:var(--texto-3); margin-top:6px; min-height:14px;}
   .vc-msg.ok{color:var(--ok);} .vc-msg.error{color:var(--error);}
   .msg{font-size:13px; margin-left:4px; width:100%;}
@@ -343,8 +344,6 @@
   .msg-imagenes.ok{color:var(--ok);}
   .msg-imagenes.error{color:var(--error);}
 </style>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;1,500;1,700&display=swap" rel="stylesheet">
 </head>
 <body>
 <button type="button" id="btn-tema" title="Cambiar tema claro / oscuro" aria-label="Cambiar tema">🌙</button>
@@ -748,41 +747,6 @@
     t.innerHTML = String(html || "").replace(/<br\s*\/?>/gi, " ");
     return (t.content.textContent || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
   }
-  // Frase propuesta: la oración más corta (≤ 110 letras) de la reflexión; si
-  // no hay, la última recortada. Solo es una sugerencia que Daniel edita.
-  function fraseVideoDe(dia) {
-    if (dia.fraseVideo) return dia.fraseVideo;
-    const oraciones = textoPlanoDe(dia.reflexion).split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter((x) => x.length > 25);
-    const cortas = oraciones.filter((x) => x.length <= 110);
-    return cortas.length ? cortas[cortas.length - 1] : (oraciones[oraciones.length - 1] || "").slice(0, 110);
-  }
-  async function guardarFraseVideo(fila, frase, msg, dia) {
-    if (msg) { msg.textContent = "Guardando…"; msg.className = "msg-campo"; }
-    try {
-      const datos = await peticionConReintento(URL_BACKEND, {
-        method: "POST", body: JSON.stringify({ password: PASSWORD, accion: "guardarFraseVideo", fila, frase }),
-      });
-      if (!datos.ok) throw new Error(datos.error || "Error al guardar la frase");
-      if (msg) { msg.textContent = "¡Guardado!"; msg.className = "msg-campo ok"; }
-      dia.fraseVideo = frase;
-      return true;
-    } catch (e) {
-      if (msg) { msg.textContent = "No se pudo guardar: " + e.message; msg.className = "msg-campo error"; }
-      return false;
-    }
-  }
-  function ajustarTexto(ctx, texto, maxAncho, maxAlto, tamMax, tamMin, fuente, interlineado) {
-    for (let tam = tamMax; tam >= tamMin; tam -= 2) {
-      ctx.font = fuente.replace("{t}", tam);
-      const lineas = []; let linea = "";
-      texto.split(" ").forEach((p) => {
-        const prueba = linea ? linea + " " + p : p;
-        if (ctx.measureText(prueba).width > maxAncho && linea) { lineas.push(linea); linea = p; } else linea = prueba;
-      });
-      if (linea) lineas.push(linea);
-      if (lineas.length * tam * interlineado <= maxAlto || tam === tamMin) return { lineas, tam };
-    }
-  }
   function cargarFondo(url) {
     return new Promise((resolve, reject) => {
       const v = document.createElement("video");
@@ -793,11 +757,44 @@
       v.src = url;
     });
   }
-  async function generarVideoCorto(dia, frase, avisar) {
-    const W = 1080, H = 1920, FPS = 30;
-    const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
-    const ctx = canvas.getContext("2d");
+  function cargarImagenCORS(url) {
+    return new Promise((res, rej) => {
+      const i = new Image(); i.crossOrigin = "anonymous";
+      i.onload = () => res(i);
+      i.onerror = () => rej(new Error("no se pudo leer la imagen vertical (¿está subida?)"));
+      i.src = url + (url.indexOf("?") === -1 ? "?" : "&") + "v=" + Date.now();
+    });
+  }
+  // Separa el texto de la imagen vertical (azul oscuro + amarillo) en una capa
+  // transparente, para ponerlo igual sobre el video de fondo.
+  function capaDeTexto(img, W, H) {
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const x = c.getContext("2d", { willReadFrequently: true });
+    x.drawImage(img, 0, 0, W, H);
+    const d = x.getImageData(0, 0, W, H), p = d.data;
+    const y0 = Math.round(H * 0.1435), y1 = Math.round(H * 0.5263);
+    for (let y = 0; y < H; y++) {
+      for (let xx = 0; xx < W; xx++) {
+        const i = (y * W + xx) * 4;
+        if (y < y0 || y > y1) { p[i + 3] = 0; continue; }
+        const R = p[i], B = p[i + 2];
+        const amar = Math.min(1, Math.max(0, (R - B - 70) / 90));
+        const navy = Math.min(1, Math.max(0, (190 - B) / 100)) * (1 - amar);
+        const a = Math.min(1, navy + amar);
+        if (amar > 0.3) { p[i] = 245; p[i + 1] = 196; p[i + 2] = 0; } else { p[i] = 11; p[i + 1] = 31; p[i + 2] = 77; }
+        p[i + 3] = Math.round(a * 255);
+      }
+    }
+    x.putImageData(d, 0, 0);
+    return c;
+  }
+  async function generarVideoCorto(dia, avisar) {
+    const W = 1080, H = 1920, FPS = 30, DUR = 10;
+    if (!dia.imagenCompartir) throw new Error("este día no tiene imagen vertical subida");
+    avisar("Leyendo la imagen vertical…");
+    const imagen = await cargarImagenCORS(dia.imagenCompartir);
     const banner = await cargarImagen(BANNER_VIDEO);
+    const texto = capaDeTexto(imagen, W, H);
     let fondo = null, sinFondo = "";
     try {
       if (!dia.videoActual) throw new Error("no hay video asignado");
@@ -811,92 +808,29 @@
     if (!mime) throw new Error("este navegador no puede grabar video");
     const ext = mime.indexOf("mp4") !== -1 ? "mp4" : "webm";
 
-    const cita = dia.referencia;
-    const versiculo = textoPlanoDe(dia.versiculo).replace(/[«»]/g, "").trim();
-    try { await Promise.all([document.fonts.load('italic 700 60px "Playfair Display"'), document.fonts.load('italic 500 40px "Playfair Display"')]); } catch (e) {}
-    const FT = "'Playfair Display', Georgia, 'Times New Roman', serif";
-    const AZUL = "#0b1f4d", AMARILLO = "#F5C400";
-    const palabras = (x) => (x ? x.split(/\s+/).length : 0);
+    const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext("2d");
     const fade = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
-
-    // Diseño (como la imagen del día): titular grande, versículo, cita entre líneas amarillas, identificador abajo.
-    ctx.textAlign = "center";
-    const titular = frase ? ajustarTexto(ctx, frase.replace(/\b(no) (tem\w+)/gi, "$1\u00a0$2"), 780, 640, 100, 44, "italic 700 {t}px " + FT, 1.15) : { lineas: [], tam: 0 };
-    const verso = ajustarTexto(ctx, versiculo, 860, 320, 52, 30, "italic 500 {t}px " + FT, 1.32);
-    const altTit = titular.lineas.length * titular.tam * 1.15;
-    const altVer = verso.lineas.length * verso.tam * 1.32;
-    const altCita = 70;
-    const total = altTit + (altTit ? 70 : 0) + altVer + 60 + altCita;
-    const yIni = Math.max(260, (H - total) / 2 - 60);
-    const yTit = yIni + (titular.tam || 0);
-    const yVer = yIni + altTit + (altTit ? 70 : 0) + verso.tam;
-    const yCita = yVer + altVer - verso.tam + 100;
-
-    // Tiempos: el titular entra primero y se lee; luego versículo y cita.
-    const tTitIni = 1, tVerIni = frase ? 2 + Math.max(5, palabras(frase) * 0.5 + 2.5) : 1.5;
-    const DUR = Math.ceil(tVerIni + 1 + Math.max(7, palabras(versiculo) * 0.6 + 3.5) + 1);
+    const cy = H * 0.341;
+    const glow = ctx.createRadialGradient(W / 2, cy, 0, W / 2, cy, 540);
+    [[0, .82], [.25, .55], [.5, .31], [.75, .12], [1, 0]].forEach(([o, a]) => glow.addColorStop(o, "rgba(255,255,255," + a + ")"));
+    const bw = Math.round(690 / 941 * W), bh = banner ? bw * banner.height / banner.width : 0;
+    const by = Math.round(1486 / 1672 * H);
 
     function dibujar(t) {
-      // fondo (video en cámara lenta, cubriendo el cuadro)
+      ctx.globalAlpha = 1;
       if (fondo && fondo.videoWidth) {
         const k = Math.max(W / fondo.videoWidth, H / fondo.videoHeight);
         const w = fondo.videoWidth * k, h = fondo.videoHeight * k;
         ctx.drawImage(fondo, (W - w) / 2, (H - h) / 2, w, h);
+        const a = fade(t, 0, 1.2);
+        ctx.globalAlpha = a; ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+        ctx.drawImage(texto, 0, 0);
+        if (banner) ctx.drawImage(banner, (W - bw) / 2, by, bw, bh);
+        ctx.globalAlpha = 1;
       } else {
-        const g = ctx.createLinearGradient(0, 0, 0, H);
-        g.addColorStop(0, "#5fb4f0"); g.addColorStop(0.6, "#cfe9fb"); g.addColorStop(1, "#3f8f8a");
-        ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+        ctx.drawImage(imagen, 0, 0, W, H); // sin video de fondo: la imagen tal cual
       }
-      ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-
-      // resplandor blanco detrás del texto
-      const cy = yIni + total / 2;
-      const gl = ctx.createRadialGradient(W / 2, cy, 40, W / 2, cy, 640);
-      gl.addColorStop(0, "rgba(255,255,255,.88)"); gl.addColorStop(0.6, "rgba(255,255,255,.55)"); gl.addColorStop(1, "rgba(255,255,255,0)");
-      ctx.globalAlpha = Math.max(fade(t, 0, 1), 0); ctx.fillStyle = gl; ctx.fillRect(0, 0, W, H);
-
-      // titular con subrayado amarillo en "no temas / no temáis…"
-      const aT = fade(t, tTitIni, tTitIni + 1);
-      if (aT > 0 && titular.lineas.length) {
-        ctx.globalAlpha = aT; ctx.fillStyle = AZUL;
-        ctx.font = "italic 700 " + titular.tam + "px " + FT;
-        titular.lineas.forEach((l, i) => {
-          const y = yTit + i * titular.tam * 1.15;
-          ctx.fillText(l, W / 2, y);
-          const m = l.match(/no\s+tem\w+/i);
-          if (m) {
-            const antes = ctx.measureText(l.slice(0, m.index)).width, ancho = ctx.measureText(m[0]).width, total = ctx.measureText(l).width;
-            const x0 = W / 2 - total / 2 + antes;
-            ctx.strokeStyle = AMARILLO; ctx.lineCap = "round"; ctx.lineWidth = 12;
-            ctx.beginPath(); ctx.moveTo(x0, y + 22); ctx.lineTo(x0 + ancho, y + 18); ctx.stroke();
-          }
-        });
-      }
-
-      // versículo y cita
-      const aV = fade(t, tVerIni, tVerIni + 1);
-      if (aV > 0) {
-        ctx.globalAlpha = aV; ctx.fillStyle = AZUL;
-        ctx.font = "italic 500 " + verso.tam + "px " + FT;
-        verso.lineas.forEach((l, i) => ctx.fillText(l, W / 2, yVer + i * verso.tam * 1.32));
-        ctx.font = "italic 500 52px " + FT;
-        ctx.fillText(cita, W / 2, yCita);
-        const wc = ctx.measureText(cita).width;
-        ctx.strokeStyle = AMARILLO; ctx.lineCap = "round"; ctx.lineWidth = 6;
-        ctx.beginPath(); ctx.moveTo(W / 2 - wc / 2 - 170, yCita - 16); ctx.lineTo(W / 2 - wc / 2 - 30, yCita - 16);
-        ctx.moveTo(W / 2 + wc / 2 + 30, yCita - 16); ctx.lineTo(W / 2 + wc / 2 + 170, yCita - 16); ctx.stroke();
-      }
-
-      // identificador de la web (fondo transparente)
-      if (banner) {
-        ctx.globalAlpha = fade(t, 0, 1);
-        ctx.imageSmoothingQuality = "high";
-        const bw = 980, bh = bw * banner.height / banner.width;
-        ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 10;
-        ctx.drawImage(banner, (W - bw) / 2, H - bh - 150, bw, bh);
-        ctx.shadowBlur = 0;
-      }
-      ctx.globalAlpha = 1;
     }
 
     dibujar(0);
@@ -1005,16 +939,14 @@
             <div class="vc-cuerpo">
               <div class="vc-mini"><span class="vc-mini-txt">Aún sin generar</span></div>
               <div class="vc-lado">
-                <label>Frase final <span class="msg-campo vc-msg-frase"></span></label>
-                <textarea class="vc-frase" placeholder="Una frase corta para el cierre del video">${escaparHTML(fraseVideoDe(dia))}</textarea>
+                <div class="vc-ayuda">Anima el fondo de la imagen vertical con el video aprobado, dejando el texto y el pie de marca igual.</div>
                 <div class="vc-botones">
                   <button type="button" class="fmt-btn vc-gen" title="Generar el video" aria-label="Generar el video">🎬</button>
                   <a class="fmt-btn vc-bajar" title="Descargar" aria-label="Descargar" style="display:none;text-decoration:none;align-items:center;justify-content:center;">⬇</a>
-                  <button type="button" class="fmt-btn guardar-campo-btn guardar-icono vc-guardar" title="Guardar la frase" aria-label="Guardar la frase">💾</button>
                 </div>
               </div>
             </div>
-            <div class="vc-msg">Se arma en tu navegador (≈30–40 s). Deja esta pestaña a la vista mientras se genera.</div>
+            <div class="vc-msg">Se arma en tu navegador (≈10 s). Deja esta pestaña a la vista mientras se genera.</div>
           </div>
         </div>
       </div>
@@ -1088,20 +1020,10 @@
     // --- Video corto -------------------------------------------------------
     (function () {
       const bloque = detalle.querySelector(".video-corto");
-      const area = bloque.querySelector(".vc-frase");
-      const msgFrase = bloque.querySelector(".vc-msg-frase");
       const btnGen = bloque.querySelector(".vc-gen");
       const btnBajar = bloque.querySelector(".vc-bajar");
       const mini = bloque.querySelector(".vc-mini");
       const msg = bloque.querySelector(".vc-msg");
-      vincularBotonGuardar({
-        boton: bloque.querySelector(".vc-guardar"),
-        escuchar: area,
-        valor: () => area.value,
-        guardar: () => guardarFraseVideo(dia.fila, area.value, msgFrase, dia),
-        msg: msgFrase,
-        nombre: "frase del video",
-      });
       let urlGenerada = null;
       const previo = videosCortos[dia.fechaISO];
       if (previo) {
@@ -1115,7 +1037,7 @@
         btnGen.disabled = true;
         msg.className = "vc-msg"; msg.textContent = "Preparando…";
         try {
-          const res = await generarVideoCorto(dia, area.value.trim(), (t) => { msg.textContent = t; });
+          const res = await generarVideoCorto(dia, (t) => { msg.textContent = t; });
           if (urlGenerada) URL.revokeObjectURL(urlGenerada);
           urlGenerada = URL.createObjectURL(res.blob);
           videosCortos[dia.fechaISO] = { url: urlGenerada, ext: res.ext };
