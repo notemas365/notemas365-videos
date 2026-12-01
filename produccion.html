@@ -57,6 +57,23 @@
   .cal-dia.aprobado{background:var(--ok); color:#fff; font-weight:700;}
   .cal-dia.hoy{border-color:var(--dorado);}
   .cal-dia.seleccionado{border-color:var(--azul); font-weight:700;}
+  .cal-dia.sin-nuevo{border:2px dashed #d9822b; background:#fff3e6;}
+  .cal-dia.sin-nuevo.aprobado{background:var(--ok); border-color:#d9822b;}
+  .cal-dia.sin-nuevo.seleccionado{border-style:solid; border-color:var(--azul);}
+  .titulo-fila{display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin-bottom:14px;}
+  .titulo-fila h1{margin:0;}
+  .titulo-fila .aviso-versiculos{flex:1 1 320px; margin:0; padding:8px 14px;}
+  .aviso-versiculos{
+    margin:0 0 14px; padding:10px 14px; border-radius:10px; font-size:14px; line-height:1.45;
+    border:1px solid transparent;
+  }
+  .aviso-versiculos.ok{background:#eef7ee; border-color:#cfe6cf; color:#2f6b2f;}
+  .aviso-versiculos.pronto{background:#fff6e5; border-color:#f0d9a8; color:#8a5a00;}
+  .aviso-versiculos.agotado{background:#fdecea; border-color:#f3b8b2; color:#a1291f; font-weight:600;}
+  .aviso-repite{
+    margin:0 0 12px; padding:8px 12px; border-radius:8px; font-size:13px; line-height:1.4;
+    background:#fff3e6; border:1px solid #f0cfa8; color:#8a4b00;
+  }
   .cal-leyenda{display:flex; gap:14px; margin-top:14px; font-size:12px; color:#666;}
   .cal-leyenda span{display:inline-flex; align-items:center; gap:5px;}
   .cal-dot{width:10px; height:10px; border-radius:50%; display:inline-block;}
@@ -240,7 +257,10 @@
 </div>
 
 <div id="app">
-  <h1>Fondos por día</h1>
+  <div class="titulo-fila">
+    <h1>Fondos por día</h1>
+    <div id="aviso-versiculos" class="aviso-versiculos" style="display:none;"></div>
+  </div>
   <div class="layout">
     <div id="calendario">
       <div class="cal-header">
@@ -252,6 +272,7 @@
       <div class="cal-leyenda">
         <span><span class="cal-dot aprobado"></span> Aprobado</span>
         <span><span class="cal-dot hoy"></span> Hoy</span>
+        <span id="leyenda-repetido" style="display:none;">↻ Versículo repetido</span>
       </div>
       <div id="calendario-imagen"></div>
     </div>
@@ -267,6 +288,7 @@
 
   let PASSWORD = "";
   let aprobadosSet = new Set();
+  let resumenVersiculos = null; // { total, fechaInicio, ultimaFecha, restantes } del backend
   let mesMostrado = new Date(); // primer día del mes que se está viendo
   mesMostrado.setDate(1);
   let fechaSeleccionada = null;
@@ -337,6 +359,58 @@
     );
     if (!datos.ok) throw new Error(datos.error || "Error desconocido");
     aprobadosSet = new Set(datos.aprobados);
+    resumenVersiculos = datos.versiculos || null;
+    pintarAvisoVersiculos();
+  }
+
+  // ── Control de versículos disponibles ───────────────────────
+  // El sitio elige el versículo del día como (días desde el inicio) mod
+  // (cantidad de versículos en el Sheet): al acabarse los nuevos no falla,
+  // simplemente repite desde el primero. Aquí se hace visible.
+  function fechaDesdeISO(iso) {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+
+  function nombreFechaLarga(iso) {
+    return fechaDesdeISO(iso).toLocaleDateString("es-ES", { day: "numeric", month: "long" });
+  }
+
+  // Devuelve null si ese día tiene versículo nuevo; si no, la fecha (ISO)
+  // en que ese mismo versículo ya se usó antes.
+  function fechaOriginalSiRepetido(fechaISO) {
+    if (!resumenVersiculos || !resumenVersiculos.total) return null;
+    const inicio = fechaDesdeISO(resumenVersiculos.fechaInicio);
+    const dias = Math.round((fechaDesdeISO(fechaISO) - inicio) / 86400000);
+    if (dias < resumenVersiculos.total) return null;
+    const original = new Date(inicio);
+    original.setDate(original.getDate() + (dias % resumenVersiculos.total));
+    return formatearISO(original);
+  }
+
+  function pintarAvisoVersiculos() {
+    const caja = document.getElementById("aviso-versiculos");
+    const r = resumenVersiculos;
+    if (!r) { caja.style.display = "none"; return; }
+    const ultima = nombreFechaLarga(r.ultimaFecha);
+    let clase, texto;
+    if (r.restantes < 0) {
+      clase = "agotado";
+      texto = "⚠️ Los versículos nuevos se acabaron el " + ultima + ". Desde entonces el sitio está REPITIENDO versículos (la hoja tiene " + r.total + "). Agrega filas nuevas en el Sheet.";
+    } else if (r.restantes === 0) {
+      clase = "agotado";
+      texto = "⚠️ Hoy es el último día con versículo nuevo. Mañana el sitio empieza a repetir. Agrega filas nuevas en el Sheet.";
+    } else if (r.restantes <= 15) {
+      clase = "pronto";
+      texto = "⏳ Quedan " + r.restantes + " días con versículo nuevo (hasta el " + ultima + "). Ve agregando filas al Sheet.";
+    } else {
+      clase = "ok";
+      texto = "✓ Versículos al día: alcanzan hasta el " + ultima + " (" + r.restantes + " días más).";
+    }
+    caja.className = "aviso-versiculos " + clase;
+    caja.textContent = texto;
+    caja.style.display = "block";
+    document.getElementById("leyenda-repetido").style.display = r.restantes < 0 ? "inline-flex" : "none";
   }
 
   // ── Calendario ──────────────────────────────────────────────
@@ -382,6 +456,10 @@
       if (aprobadosSet.has(fechaISO)) celda.classList.add("aprobado");
       if (fechaISO === hoyISO) celda.classList.add("hoy");
       if (fechaISO === fechaSeleccionada) celda.classList.add("seleccionado");
+      if (fechaOriginalSiRepetido(fechaISO)) {
+        celda.classList.add("sin-nuevo");
+        celda.title = "Repite un versículo ya usado";
+      }
       celda.textContent = dia;
       celda.addEventListener("click", () => seleccionarDia(fechaISO));
       grid.appendChild(celda);
@@ -465,6 +543,7 @@
         <div class="detalle-texto">
           <div class="dia-fecha">${fechaCap}</div>
           <div class="dia-ref">${dia.referencia}</div>
+          ${fechaOriginalSiRepetido(dia.fechaISO) ? `<div class="aviso-repite">↻ Este día REPITE el versículo del ${nombreFechaLarga(fechaOriginalSiRepetido(dia.fechaISO))}: ya no hay versículos nuevos. Agrega filas al Sheet.</div>` : ''}
           <div class="campo-edit" data-campo="versiculo">
             <div class="reflexion-label campo-encabezado">
               <span>Versículo</span>
