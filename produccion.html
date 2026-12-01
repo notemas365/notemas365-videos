@@ -128,6 +128,7 @@
     background:var(--azul); color:#fff; border:none;
     padding:9px 14px; border-radius:8px; font-size:13px; cursor:pointer; font-weight:600;
   }
+  .guardar-campo-btn:disabled{background:#c9ccd1; color:#fff; cursor:default;}
   .copy-redes{margin-top:18px; padding-top:14px; border-top:1px solid #eee;}
   .copy-redes textarea{
     width:100%; box-sizing:border-box; min-height:130px; max-height:420px; resize:vertical;
@@ -690,8 +691,12 @@
     if (bloqueCopy) {
       const areaCopy = bloqueCopy.querySelector(".copy-redes-texto");
       const msgCopy = bloqueCopy.querySelector(".msg-campo");
-      bloqueCopy.querySelector(".guardar-copy-btn").addEventListener("click", () => {
-        guardarCopyRedes(dia.fila, areaCopy.value, msgCopy);
+      vincularBotonGuardar({
+        boton: bloqueCopy.querySelector(".guardar-copy-btn"),
+        escuchar: areaCopy,
+        valor: () => areaCopy.value,
+        guardar: () => guardarCopyRedes(dia.fila, areaCopy.value, msgCopy),
+        msg: msgCopy,
       });
       bloqueCopy.querySelector(".copiar-copy-btn").addEventListener("click", async () => {
         try {
@@ -774,12 +779,46 @@
         document.execCommand("removeFormat");
       });
 
-      btnGuardar.addEventListener("click", () => {
-        const html = sanitizarReflexionHtml(editor.innerHTML);
-        if (campo === "reflexion") guardarReflexion(dia.fila, html, msg);
-        else guardarVersiculo(dia.fila, html, msg);
+      const marcarCambio = vincularBotonGuardar({
+        boton: btnGuardar,
+        escuchar: editor,
+        valor: () => editor.innerHTML,
+        guardar: () => {
+          const html = sanitizarReflexionHtml(editor.innerHTML);
+          return campo === "reflexion"
+            ? guardarReflexion(dia.fila, html, msg)
+            : guardarVersiculo(dia.fila, html, msg);
+        },
+        msg: msg,
       });
+      // Negrita, resaltado y quitar formato también cuentan como cambio
+      // (no siempre disparan el evento "input" del navegador).
+      btnNegrita.addEventListener("click", marcarCambio);
+      inputColor.addEventListener("input", marcarCambio);
+      btnQuitar.addEventListener("click", marcarCambio);
     });
+  }
+
+  // Botón "Guardar" que solo se activa cuando hay un cambio sin guardar:
+  // gris = nada pendiente, azul = hay cambios. Si el guardado falla, queda
+  // azul para poder reintentar. Devuelve una función para forzar la revisión.
+  function vincularBotonGuardar({ boton, escuchar, valor, guardar, msg }) {
+    let guardado = valor();
+    boton.disabled = true;
+    function revisar() {
+      const hayCambio = valor() !== guardado;
+      boton.disabled = !hayCambio;
+      if (hayCambio && msg && msg.className.indexOf("ok") !== -1) msg.textContent = "";
+    }
+    escuchar.addEventListener("input", revisar);
+    boton.addEventListener("click", async () => {
+      const enviado = valor();
+      boton.disabled = true;
+      const ok = await guardar();
+      if (ok) { guardado = enviado; revisar(); }
+      else boton.disabled = false;
+    });
+    return revisar;
   }
 
   // La barra de formato es idéntica para el versículo y la reflexión —
@@ -973,8 +1012,10 @@
       });
       if (!datos.ok) throw new Error(datos.error || "Error al guardar la reflexión");
       if (msg) { msg.textContent = "¡Guardado!"; msg.className = "msg-campo ok"; }
+      return true;
     } catch (e) {
       if (msg) { msg.textContent = "No se pudo guardar: " + e.message; msg.className = "msg-campo error"; }
+      return false;
     }
   }
 
@@ -990,8 +1031,10 @@
       });
       if (!datos.ok) throw new Error(datos.error || "Error al guardar el copy");
       if (msg) { msg.textContent = "¡Guardado!"; msg.className = "msg-campo ok"; }
+      return true;
     } catch (e) {
       if (msg) { msg.textContent = "No se pudo guardar: " + e.message; msg.className = "msg-campo error"; }
+      return false;
     }
   }
 
@@ -1004,8 +1047,10 @@
       });
       if (!datos.ok) throw new Error(datos.error || "Error al guardar el versículo");
       if (msg) { msg.textContent = "¡Guardado!"; msg.className = "msg-campo ok"; }
+      return true;
     } catch (e) {
       if (msg) { msg.textContent = "No se pudo guardar: " + e.message; msg.className = "msg-campo error"; }
+      return false;
     }
   }
 
