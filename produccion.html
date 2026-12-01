@@ -811,9 +811,27 @@
     const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext("2d");
     const fade = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
-    const cy = H * 0.341;
-    const glow = ctx.createRadialGradient(W / 2, cy, 0, W / 2, cy, 540);
-    [[0, .82], [.25, .55], [.5, .31], [.75, .12], [1, 0]].forEach(([o, a]) => glow.addColorStop(o, "rgba(255,255,255," + a + ")"));
+    // Contraste: panel de luz blanca suave que cubre todo el bloque de texto
+    // (elíptico, más fuerte en el centro) + halo blanco alrededor de cada letra.
+    const cy = H * 0.345;
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    [[0, .93], [.45, .85], [.7, .55], [.88, .22], [1, 0]].forEach(([o, a]) => glow.addColorStop(o, "rgba(255,255,255," + a + ")"));
+    // Fuerza del panel según qué tan claro es el fondo detrás del texto.
+    let fuerza = 1;
+    if (fondo && fondo.videoWidth) {
+      const m = document.createElement("canvas"); m.width = 32; m.height = 56;
+      const mx = m.getContext("2d", { willReadFrequently: true });
+      const k0 = Math.max(32 / fondo.videoWidth, 56 / fondo.videoHeight);
+      mx.drawImage(fondo, (32 - fondo.videoWidth * k0) / 2, (56 - fondo.videoHeight * k0) / 2, fondo.videoWidth * k0, fondo.videoHeight * k0);
+      const px = mx.getImageData(0, 8, 32, 22).data; let suma = 0;
+      for (let i = 0; i < px.length; i += 4) suma += (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) / 255;
+      const lum = suma / (px.length / 4);
+      fuerza = 0.45 + 0.55 * Math.max(0, Math.min(1, (0.6 - lum) / 0.4));
+    }
+    const halo = document.createElement("canvas"); halo.width = W; halo.height = H;
+    const hx = halo.getContext("2d");
+    hx.shadowColor = "rgba(255,255,255,1)"; hx.shadowBlur = 16;
+    for (let i = 0; i < 4; i++) hx.drawImage(texto, 0, 0);
     const bw = Math.round(690 / 941 * W), bh = banner ? bw * banner.height / banner.width : 0;
     const by = Math.round(1486 / 1672 * H);
 
@@ -824,7 +842,10 @@
         const w = fondo.videoWidth * k, h = fondo.videoHeight * k;
         ctx.drawImage(fondo, (W - w) / 2, (H - h) / 2, w, h);
         const a = fade(t, 0, 1.2);
-        ctx.globalAlpha = a; ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+        ctx.globalAlpha = a * fuerza;
+        ctx.save(); ctx.translate(W / 2, cy); ctx.scale(W * 0.66, H * 0.30); ctx.fillStyle = glow; ctx.fillRect(-2, -2, 4, 4); ctx.restore();
+        ctx.globalAlpha = a;
+        ctx.drawImage(halo, 0, 0);
         ctx.drawImage(texto, 0, 0);
         if (banner) ctx.drawImage(banner, (W - bw) / 2, by, bw, bh);
         ctx.globalAlpha = 1;
