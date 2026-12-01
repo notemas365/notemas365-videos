@@ -162,6 +162,10 @@
     background:var(--boton); color:#fff; border:none;
     padding:9px 14px; border-radius:8px; font-size:13px; cursor:pointer; font-weight:600;
   }
+  .guardar-icono:hover:not(:disabled){background:var(--boton); filter:brightness(1.2);}
+  .guardar-icono{width:30px; height:30px; padding:0; border-radius:6px; font-size:15px; line-height:1;}
+  .copiar-copy-btn.fmt-btn{padding:0; width:30px; height:30px; font-weight:400; font-size:15px;}
+  .campo-encabezado .msg-campo{text-transform:none; letter-spacing:0; font-weight:600; margin-left:6px;}
   .guardar-campo-btn:disabled{background:var(--boton-off); color:#fff; cursor:default;}
   .copy-redes{margin-top:18px; padding-top:14px; border-top:1px solid var(--borde);}
   .copy-redes textarea{
@@ -584,27 +588,19 @@
           ${fechaOriginalSiRepetido(dia.fechaISO) ? `<div class="aviso-repite">↻ Este día REPITE el versículo del ${nombreFechaLarga(fechaOriginalSiRepetido(dia.fechaISO))}: ya no hay versículos nuevos. Agrega filas al Sheet.</div>` : ''}
           <div class="campo-edit" data-campo="versiculo">
             <div class="reflexion-label campo-encabezado">
-              <span>Versículo</span>
+              <span>Versículo <span class="msg-campo"></span></span>
               ${barraFormatoHTML()}
             </div>
             <div class="reflexion-editor campo-editor" contenteditable="true">${prepararTextoParaEditor(dia.versiculo)}</div>
-            <div class="reflexion-acciones">
-              <button type="button" class="guardar-campo-btn">Guardar versículo</button>
-              <span class="msg-campo"></span>
-            </div>
           </div>
           <details class="reflexion-edit campo-edit" data-campo="reflexion" open>
             <summary class="reflexion-label">
               <span class="campo-encabezado">
-                <span>Reflexión del día</span>
+                <span>Reflexión del día <span class="msg-campo"></span></span>
                 ${barraFormatoHTML()}
               </span>
             </summary>
               <div class="reflexion-editor campo-editor" contenteditable="true">${prepararTextoParaEditor(dia.reflexion)}</div>
-              <div class="reflexion-acciones">
-                <button type="button" class="guardar-campo-btn">Guardar reflexión</button>
-                <span class="msg-campo"></span>
-              </div>
           </details>
           <div class="imagen-cuadrada">
             <label class="reflexion-label">Imagen cuadrada</label>
@@ -651,13 +647,14 @@
             </form>
           </div>
           <div class="copy-redes">
-            <label class="reflexion-label">Copy redes</label>
-            <textarea class="copy-redes-texto" placeholder="Escribe aquí el texto para publicar en redes…">${escaparHTML(dia.copyRedes || "")}</textarea>
-            <div class="reflexion-acciones">
-              <button type="button" class="guardar-campo-btn guardar-copy-btn">Guardar copy</button>
-              <button type="button" class="copiar-copy-btn">Copiar</button>
-              <span class="msg-campo"></span>
+            <div class="reflexion-label campo-encabezado">
+              <span>Copy redes <span class="msg-campo"></span></span>
+              <div class="reflexion-toolbar">
+                <button type="button" class="fmt-btn copiar-copy-btn" title="Copiar el texto" aria-label="Copiar">📋</button>
+                <button type="button" class="fmt-btn guardar-campo-btn guardar-icono guardar-copy-btn" title="Guardar" aria-label="Guardar">💾</button>
+              </div>
             </div>
+            <textarea class="copy-redes-texto" placeholder="Escribe aquí el texto para publicar en redes…">${escaparHTML(dia.copyRedes || "")}</textarea>
           </div>
         </div>
       </div>
@@ -868,6 +865,7 @@
           🖍️<input type="color" class="fmt-highlight-color" value="#FCE8B4">
         </label>
         <button type="button" class="fmt-btn fmt-clear" title="Quitar formato">✕</button>
+        <button type="button" class="fmt-btn guardar-campo-btn guardar-icono" title="Guardar" aria-label="Guardar">💾</button>
       </div>`;
   }
 
