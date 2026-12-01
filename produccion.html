@@ -271,6 +271,24 @@
   .vc-botones{display:flex; gap:6px; margin-top:8px; align-items:center;}
   .vc-botones .fmt-btn{width:30px; height:30px; padding:0;}
   .vc-gen{background:var(--boton); color:#fff; border-color:var(--boton);}
+  .vc-mini{cursor:zoom-in;}
+  .preview-wrap{cursor:zoom-in;}
+  #vista-modal{position:fixed; inset:0; z-index:1000; background:rgba(0,0,0,.62); display:none; align-items:center; justify-content:center; padding:20px;}
+  #vista-modal.abierto{display:flex;}
+  .vista-win{background:var(--tarjeta); color:var(--texto); border-radius:14px; box-shadow:0 10px 40px rgba(0,0,0,.45); padding:14px; max-width:min(96vw,1100px); max-height:94vh; display:flex; flex-direction:column; gap:10px;}
+  .vista-top{display:flex; justify-content:space-between; align-items:center; gap:10px;}
+  .vista-tabs{display:flex; gap:6px;}
+  .vista-tab{padding:6px 12px; border-radius:8px; border:1px solid var(--borde); background:var(--tarjeta); color:var(--texto); font-size:13px; cursor:pointer;}
+  .vista-tab.activo{background:var(--boton); color:#fff; border-color:var(--boton);}
+  .vista-x{width:30px; height:30px; border-radius:50%; border:1px solid var(--borde); background:var(--tarjeta); color:var(--texto); cursor:pointer; font-size:14px;}
+  .vista-cuerpo{display:flex; align-items:center; justify-content:center; min-height:200px;}
+  .vista-cuerpo video{max-width:100%; background:#000; border-radius:10px; display:block;}
+  .vista-cuerpo video.horizontal{max-height:72vh; width:min(90vw,980px);}
+  .vista-cuerpo video.vertical{height:72vh; aspect-ratio:9/16;}
+  .vista-vacio{padding:60px 30px; text-align:center; color:var(--texto-3);}
+  .vista-pie{display:flex; gap:8px; justify-content:flex-end; align-items:center;}
+  .vista-pie small{margin-right:auto; color:var(--texto-3); font-size:12px;}
+  .vista-pie .fmt-btn{width:34px; height:34px; padding:0; display:inline-flex; align-items:center; justify-content:center; text-decoration:none;}
   .vc-msg{font-size:11px; color:var(--texto-3); margin-top:6px; min-height:14px;}
   .vc-msg.ok{color:var(--ok);} .vc-msg.error{color:var(--error);}
   .msg{font-size:13px; margin-left:4px; width:100%;}
@@ -673,6 +691,49 @@
     pintarCalendario();
   }
 
+  // ---------------- Ventana flotante de vista previa ----------------
+  const videosCortos = {}; // fechaISO -> { url, ext } del último video corto generado
+  let vistaTab = "pexels";
+  function abrirVista(tab) {
+    vistaTab = tab;
+    const modal = document.getElementById("vista-modal");
+    const cuerpo = modal.querySelector(".vista-cuerpo");
+    const dia = diaActual;
+    modal.querySelectorAll(".vista-tab").forEach((b) => b.classList.toggle("activo", b.dataset.tab === tab));
+    cuerpo.innerHTML = "";
+    const bajar = modal.querySelector(".vista-bajar");
+    bajar.style.display = "none";
+    if (tab === "pexels") {
+      if (!dia.videoActual) cuerpo.innerHTML = '<div class="vista-vacio">Este día todavía no tiene video.</div>';
+      else cuerpo.innerHTML = '<video class="horizontal" src="' + dia.videoActual + '" controls autoplay loop playsinline></video>';
+    } else {
+      const v = videosCortos[dia.fechaISO];
+      if (!v) cuerpo.innerHTML = '<div class="vista-vacio">Aún no has generado el video corto de este día.<br>Pulsa 🎬 y vuelve a abrir esta vista.</div>';
+      else {
+        cuerpo.innerHTML = '<video class="vertical" src="' + v.url + '" controls autoplay loop playsinline></video>';
+        bajar.href = v.url; bajar.download = "notemas365-" + dia.fechaISO + "." + v.ext;
+        bajar.style.display = "inline-flex";
+      }
+    }
+    modal.classList.add("abierto"); modal.setAttribute("aria-hidden", "false");
+  }
+  function cerrarVista() {
+    const modal = document.getElementById("vista-modal");
+    modal.classList.remove("abierto"); modal.setAttribute("aria-hidden", "true");
+    modal.querySelector(".vista-cuerpo").innerHTML = ""; // detiene la reproducción
+  }
+  document.addEventListener("DOMContentLoaded", function () {
+    const modal = document.getElementById("vista-modal");
+    modal.addEventListener("click", (e) => { if (e.target === modal) cerrarVista(); });
+    modal.querySelector(".vista-x").addEventListener("click", cerrarVista);
+    modal.querySelectorAll(".vista-tab").forEach((b) => b.addEventListener("click", () => abrirVista(b.dataset.tab)));
+    modal.querySelector(".vista-otro").addEventListener("click", () => {
+      if (!diaActual) return;
+      cerrarVista(); pedirOtroPaisaje(diaActual.fila, diaActual.fechaISO);
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") cerrarVista(); });
+  });
+
   // ---------------- Video corto (se arma en el navegador) ----------------
   function textoPlanoDe(html) {
     const t = document.createElement("template");
@@ -914,21 +975,8 @@
     const videoGrande = detalle.querySelector(".preview-video");
 
     const btnPlay = detalle.querySelector(".play-btn");
-    if (btnPlay) {
-      btnPlay.addEventListener("click", () => {
-        const enReproduccion = videoGrande.style.display !== "none";
-        if (enReproduccion) {
-          videoGrande.pause();
-          videoGrande.style.display = "none";
-          if (imgGrande) imgGrande.style.display = "block";
-        } else {
-          if (!videoGrande.src) videoGrande.src = dia.videoActual;
-          if (imgGrande) imgGrande.style.display = "none";
-          videoGrande.style.display = "block";
-          videoGrande.play().catch(() => {});
-        }
-      });
-    }
+    if (btnPlay) btnPlay.addEventListener("click", (e) => { e.stopPropagation(); abrirVista("pexels"); });
+    detalle.querySelector(".preview-wrap").addEventListener("click", () => { if (dia.videoActual) abrirVista("pexels"); });
 
     detalle.querySelector(".otro-btn").addEventListener("click", () => pedirOtroPaisaje(dia.fila, dia.fechaISO));
     const btnCopiar = detalle.querySelector(".copiar-url-btn");
@@ -1006,6 +1054,14 @@
         nombre: "frase del video",
       });
       let urlGenerada = null;
+      const previo = videosCortos[dia.fechaISO];
+      if (previo) {
+        urlGenerada = previo.url;
+        mini.innerHTML = '<video src="' + previo.url + '" muted loop playsinline autoplay></video>';
+        btnBajar.href = previo.url; btnBajar.download = "notemas365-" + dia.fechaISO + "." + previo.ext;
+        btnBajar.style.display = "inline-flex";
+      }
+      mini.addEventListener("click", () => abrirVista("corto"));
       btnGen.addEventListener("click", async () => {
         btnGen.disabled = true;
         msg.className = "vc-msg"; msg.textContent = "Preparando…";
@@ -1013,6 +1069,7 @@
           const res = await generarVideoCorto(dia, area.value.trim(), (t) => { msg.textContent = t; });
           if (urlGenerada) URL.revokeObjectURL(urlGenerada);
           urlGenerada = URL.createObjectURL(res.blob);
+          videosCortos[dia.fechaISO] = { url: urlGenerada, ext: res.ext };
           mini.innerHTML = '<video src="' + urlGenerada + '" muted loop playsinline autoplay></video>';
           btnBajar.href = urlGenerada;
           btnBajar.download = "notemas365-" + dia.fechaISO + "." + res.ext;
@@ -1466,5 +1523,22 @@
     pintar();
   })();
 </script>
+<div id="vista-modal" aria-hidden="true">
+  <div class="vista-win" role="dialog" aria-label="Vista previa">
+    <div class="vista-top">
+      <div class="vista-tabs">
+        <button type="button" class="vista-tab" data-tab="pexels">Video de Pexels</button>
+        <button type="button" class="vista-tab" data-tab="corto">Video corto</button>
+      </div>
+      <button type="button" class="vista-x" title="Cerrar" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="vista-cuerpo"></div>
+    <div class="vista-pie">
+      <small>Clic fuera o Esc para cerrar</small>
+      <button type="button" class="fmt-btn vista-otro" title="Otro paisaje" aria-label="Otro paisaje">🔄</button>
+      <a class="fmt-btn vista-bajar" title="Descargar el video corto" aria-label="Descargar" style="display:none;">⬇</a>
+    </div>
+  </div>
+</div>
 </body>
 </html>
