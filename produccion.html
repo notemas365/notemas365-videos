@@ -246,6 +246,11 @@
     padding:9px 14px; border-radius:8px; font-size:13px; cursor:pointer; font-weight:600;
     white-space:nowrap;
   }
+  .botones-aprobar .aprobar-btn, .botones-aprobar .otro-btn, .video-url .copiar-url-btn, .pexels-url-form button{
+    width:34px; height:34px; padding:0; font-size:16px; line-height:1; border-radius:8px;
+    display:inline-flex; align-items:center; justify-content:center; flex:none;
+  }
+  .pexels-url-form button{background:var(--boton); color:#fff; border-color:var(--boton);}
   .msg{font-size:13px; margin-left:4px; width:100%;}
   .msg.ok{color:var(--ok);}
   .pagina-pexels{width:100%; margin-bottom:6px;}
@@ -707,22 +712,22 @@
           <div class="fila-aprobar">
             <div class="pagina-pexels">${dia.paginaPexels ? `<a href="${dia.paginaPexels}" target="_blank" rel="noopener">🔗 Ver este video en Pexels</a>` : ''}</div>
             <div class="botones-aprobar">
-              <button class="aprobar-btn ${dia.aprobado ? 'activo' : ''}" data-aprobado="${dia.aprobado}">
-                ${dia.aprobado ? '✓ Aprobado' : 'Aprobar este día'}
+              <button class="aprobar-btn ${dia.aprobado ? 'activo' : ''}" data-aprobado="${dia.aprobado}" title="${dia.aprobado ? 'Aprobado (clic para quitar)' : 'Aprobar este día'}" aria-label="Aprobar este día">
+                ✓
               </button>
-              <button class="otro-btn">🔄 Otro paisaje</button>
+              <button class="otro-btn" title="Otro paisaje" aria-label="Otro paisaje">🔄</button>
             </div>
           </div>
           ${dia.videoActual ? `
           <div class="video-url">
             <input type="text" readonly value="${dia.videoActual}" onclick="this.select()">
-            <button type="button" class="copiar-url-btn">Copiar URL del archivo</button>
+            <button type="button" class="copiar-url-btn" title="Copiar URL del archivo" aria-label="Copiar URL del archivo">📋</button>
           </div>` : ''}
           <div class="acciones">
             <span class="msg"></span>
             <form class="pexels-url-form">
               <input type="url" placeholder="Pega aquí el enlace del video en pexels.com" required>
-              <button type="submit">Usar este video</button>
+              <button type="submit" title="Usar este video" aria-label="Usar este video">➜</button>
             </form>
           </div>
         </div>
@@ -755,17 +760,17 @@
       btnCopiar.addEventListener("click", async () => {
         try {
           await navigator.clipboard.writeText(dia.videoActual);
-          btnCopiar.textContent = "¡Copiado!";
+          btnCopiar.textContent = "✔";
         } catch (e) {
           detalle.querySelector(".video-url input").select();
           document.execCommand("copy");
-          btnCopiar.textContent = "¡Copiado!";
+          btnCopiar.textContent = "✔";
         }
-        setTimeout(() => { btnCopiar.textContent = "Copiar URL"; }, 1500);
+        setTimeout(() => { btnCopiar.textContent = "📋"; }, 1500);
       });
     }
     detalle.querySelector(".aprobar-btn").addEventListener("click", (e) => {
-      const yaAprobado = e.target.dataset.aprobado === "true";
+      const yaAprobado = e.currentTarget.dataset.aprobado === "true";
       marcarAprobado(dia.fechaISO, !yaAprobado);
     });
     detalle.querySelector(".pexels-url-form").addEventListener("submit", (e) => {
