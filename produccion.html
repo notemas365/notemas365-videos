@@ -866,31 +866,12 @@
             return el ? el.innerText.trim() : "";
           };
           const todo = dia.referencia + "\n" + texto("versiculo") + "\n\n" + texto("reflexion");
-          msg.textContent = "Copiando…"; msg.className = "msg-campo";
-          // Texto + captura del video en el mismo portapapeles (para pegarlo
-          // junto en ChatGPT). Si la imagen no se puede leer, se copia solo el texto.
-          let imagen = null;
-          try { imagen = await obtenerImagenVideo(dia); } catch (e) { imagen = null; }
-          let conImagen = false;
-          try {
-            if (imagen && window.ClipboardItem && navigator.clipboard.write) {
-              await navigator.clipboard.write([new ClipboardItem({
-                "text/plain": new Blob([todo], { type: "text/plain" }),
-                "image/png": imagen,
-              })]);
-              conImagen = true;
-            } else {
-              await navigator.clipboard.writeText(todo);
-            }
-          } catch (e) {
-            try { await navigator.clipboard.writeText(todo); }
-            catch (e2) {
-              const ta = document.createElement("textarea"); ta.value = todo; document.body.appendChild(ta);
-              ta.select(); document.execCommand("copy"); ta.remove();
-            }
+          try { await navigator.clipboard.writeText(todo); }
+          catch (e) {
+            const ta = document.createElement("textarea"); ta.value = todo; document.body.appendChild(ta);
+            ta.select(); document.execCommand("copy"); ta.remove();
           }
-          msg.textContent = conImagen ? "¡Copiado: texto + imagen!" : "¡Copiado solo el texto (sin imagen)!";
-          msg.className = "msg-campo " + (conImagen ? "ok" : "error");
+          msg.textContent = "¡Copiado!"; msg.className = "msg-campo ok";
         });
       }
 
@@ -942,39 +923,6 @@
     });
   }
 
-  // Imagen del video del día como PNG, para copiarla junto con el texto.
-  // Pexels: su miniatura (sin recorte, ancho 1280). Video propio: un
-  // fotograma. Devuelve un Blob image/png (el portapapeles solo acepta PNG).
-  async function obtenerImagenVideo(dia) {
-    const aPNG = (fuente, ancho, alto) => new Promise((resolve, reject) => {
-      const c = document.createElement("canvas");
-      c.width = ancho; c.height = alto;
-      c.getContext("2d").drawImage(fuente, 0, 0, ancho, alto);
-      c.toBlob((b) => (b ? resolve(b) : reject(new Error("sin imagen"))), "image/png");
-    });
-    if (dia.poster) {
-      const u = new URL(dia.poster);
-      ["fit", "h"].forEach((k) => u.searchParams.delete(k));
-      u.searchParams.set("w", "1280");
-      const r = await fetch(u.toString(), { mode: "cors" });
-      if (!r.ok) throw new Error("miniatura no disponible");
-      const bmp = await createImageBitmap(await r.blob());
-      return aPNG(bmp, bmp.width, bmp.height);
-    }
-    if (dia.videoActual) {
-      const v = document.createElement("video");
-      v.crossOrigin = "anonymous"; v.muted = true; v.preload = "auto"; v.src = dia.videoActual;
-      await new Promise((ok, no) => {
-        const t = setTimeout(() => no(new Error("el video tardó demasiado")), 8000);
-        v.addEventListener("loadeddata", () => { v.currentTime = Math.min(1, (v.duration || 2) / 2); });
-        v.addEventListener("seeked", () => { clearTimeout(t); ok(); });
-        v.addEventListener("error", () => { clearTimeout(t); no(new Error("no se pudo leer el video")); });
-      });
-      return aPNG(v, v.videoWidth, v.videoHeight);
-    }
-    throw new Error("este día no tiene video");
-  }
-
   // Botón "Guardar" que solo se activa cuando hay un cambio sin guardar:
   // gris = nada pendiente, azul = hay cambios. Si el guardado falla, queda
   // azul para poder reintentar. Devuelve una función para forzar la revisión.
@@ -1006,7 +954,7 @@
   function barraFormatoHTML(conCopiarTodo) {
     return `
       <div class="reflexion-toolbar">
-        ${conCopiarTodo ? '<button type="button" class="fmt-btn copiar-todo" title="Copiar cita, versículo, reflexión y la imagen del video" aria-label="Copiar cita, versículo, reflexión e imagen del video">📄</button>' : ''}
+        ${conCopiarTodo ? '<button type="button" class="fmt-btn copiar-todo" title="Copiar cita, versículo y reflexión" aria-label="Copiar cita, versículo y reflexión">📄</button>' : ''}
         <span class="fmt-grupo ${formatoAbierto ? "abierto" : ""}">
           <button type="button" class="fmt-btn fmt-bold" title="Negrita"><b>N</b></button>
           <label class="fmt-color-label" title="Resaltar con color">
