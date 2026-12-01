@@ -70,7 +70,6 @@
   }
   @media (min-width:1500px){
     #calendario{width:340px;}
-    .detalle-texto{flex:1.1 1 420px;}
   }
   @media (max-width:720px){ .layout{flex-direction:column;} }
 
@@ -140,8 +139,8 @@
   /* Panel de detalle en dos columnas: texto/reflexión a la izquierda,
      video/acciones a la derecha. En pantallas angostas se apilan. */
   .detalle-cols{display:flex; gap:24px; align-items:flex-start;}
-  .detalle-texto{flex:1 1 280px; min-width:0;}
-  .detalle-video{flex:1.4 1 380px; min-width:0;}
+  .detalle-texto{flex:1 1 320px; min-width:0;}
+  .detalle-video{flex:0 1 270px; min-width:220px;}
   @media (max-width:640px){ .detalle-cols{flex-direction:column;} }
 
   .dia-fecha{font-weight:700; text-transform:capitalize; margin-bottom:2px;}
@@ -251,6 +250,29 @@
     display:inline-flex; align-items:center; justify-content:center; flex:none;
   }
   .pexels-url-form button{background:var(--boton); color:#fff; border-color:var(--boton);}
+  .video-corto{
+    position:relative; margin-top:16px; padding:12px; border:2px solid var(--dorado);
+    border-radius:10px; background:var(--tarjeta);
+  }
+  .video-corto h4{margin:0 0 8px; font-size:11px; letter-spacing:.05em; text-transform:uppercase; color:var(--dorado-texto);}
+  .vc-cuerpo{display:flex; gap:10px; align-items:flex-start;}
+  .vc-mini{
+    width:84px; aspect-ratio:9/16; flex:none; border-radius:8px; overflow:hidden; position:relative;
+    background:linear-gradient(160deg,#0b3a5c,#3f8f8a); color:#fff; font-size:10px; text-align:center;
+    display:flex; align-items:center; justify-content:center; padding:4px;
+  }
+  .vc-mini video{position:absolute; inset:0; width:100%; height:100%; object-fit:cover;}
+  .vc-lado{flex:1; min-width:0;}
+  .vc-lado label{display:block; font-size:11px; color:var(--texto-3); margin-bottom:3px;}
+  .vc-frase{
+    width:100%; box-sizing:border-box; min-height:84px; resize:vertical; padding:6px 8px; font:inherit; font-size:12px;
+    border:1px solid var(--borde); border-radius:8px; background:var(--tarjeta); color:var(--texto);
+  }
+  .vc-botones{display:flex; gap:6px; margin-top:8px; align-items:center;}
+  .vc-botones .fmt-btn{width:30px; height:30px; padding:0;}
+  .vc-gen{background:var(--boton); color:#fff; border-color:var(--boton);}
+  .vc-msg{font-size:11px; color:var(--texto-3); margin-top:6px; min-height:14px;}
+  .vc-msg.ok{color:var(--ok);} .vc-msg.error{color:var(--error);}
   .msg{font-size:13px; margin-left:4px; width:100%;}
   .msg.ok{color:var(--ok);}
   .pagina-pexels{width:100%; margin-bottom:6px;}
@@ -651,6 +673,144 @@
     pintarCalendario();
   }
 
+  // ---------------- Video corto (se arma en el navegador) ----------------
+  function textoPlanoDe(html) {
+    const t = document.createElement("template");
+    t.innerHTML = String(html || "").replace(/<br\s*\/?>/gi, " ");
+    return (t.content.textContent || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+  }
+  // Frase propuesta: la oración más corta (≤ 110 letras) de la reflexión; si
+  // no hay, la última recortada. Solo es una sugerencia que Daniel edita.
+  function fraseVideoDe(dia) {
+    if (dia.fraseVideo) return dia.fraseVideo;
+    const oraciones = textoPlanoDe(dia.reflexion).split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter((x) => x.length > 25);
+    const cortas = oraciones.filter((x) => x.length <= 110);
+    return cortas.length ? cortas[cortas.length - 1] : (oraciones[oraciones.length - 1] || "").slice(0, 110);
+  }
+  async function guardarFraseVideo(fila, frase, msg, dia) {
+    if (msg) { msg.textContent = "Guardando…"; msg.className = "msg-campo"; }
+    try {
+      const datos = await peticionConReintento(URL_BACKEND, {
+        method: "POST", body: JSON.stringify({ password: PASSWORD, accion: "guardarFraseVideo", fila, frase }),
+      });
+      if (!datos.ok) throw new Error(datos.error || "Error al guardar la frase");
+      if (msg) { msg.textContent = "¡Guardado!"; msg.className = "msg-campo ok"; }
+      dia.fraseVideo = frase;
+      return true;
+    } catch (e) {
+      if (msg) { msg.textContent = "No se pudo guardar: " + e.message; msg.className = "msg-campo error"; }
+      return false;
+    }
+  }
+  function ajustarTexto(ctx, texto, maxAncho, maxAlto, tamMax, tamMin, fuente, interlineado) {
+    for (let tam = tamMax; tam >= tamMin; tam -= 2) {
+      ctx.font = fuente.replace("{t}", tam);
+      const lineas = []; let linea = "";
+      texto.split(" ").forEach((p) => {
+        const prueba = linea ? linea + " " + p : p;
+        if (ctx.measureText(prueba).width > maxAncho && linea) { lineas.push(linea); linea = p; } else linea = prueba;
+      });
+      if (linea) lineas.push(linea);
+      if (lineas.length * tam * interlineado <= maxAlto || tam === tamMin) return { lineas, tam };
+    }
+  }
+  function cargarFondo(url) {
+    return new Promise((resolve, reject) => {
+      const v = document.createElement("video");
+      v.crossOrigin = "anonymous"; v.muted = true; v.loop = true; v.playsInline = true; v.preload = "auto";
+      const t = setTimeout(() => reject(new Error("tardó demasiado")), 20000);
+      v.onloadeddata = () => { clearTimeout(t); v.play().then(() => resolve(v), reject); };
+      v.onerror = () => { clearTimeout(t); reject(new Error("el navegador no pudo leer el video")); };
+      v.src = url;
+    });
+  }
+  async function generarVideoCorto(dia, frase, avisar) {
+    const W = 1080, H = 1920, DUR = 14, FPS = 30;
+    const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    let fondo = null, sinFondo = "";
+    try {
+      if (!dia.videoActual) throw new Error("no hay video asignado");
+      avisar("Cargando el video de fondo…");
+      fondo = await cargarFondo(dia.videoActual);
+    } catch (e) { sinFondo = e.message; fondo = null; }
+
+    const mimes = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
+    const mime = mimes.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
+    if (!mime) throw new Error("este navegador no puede grabar video");
+    const ext = mime.indexOf("mp4") !== -1 ? "mp4" : "webm";
+
+    const cita = dia.referencia;
+    const versiculo = textoPlanoDe(dia.versiculo).replace(/[«»]/g, "").trim();
+    const fade = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
+    const fuenteSerif = (peso) => peso + " {t}px Georgia, 'Times New Roman', serif";
+
+    function dibujar(t) {
+      // fondo
+      if (fondo && fondo.videoWidth) {
+        const k = Math.max(W / fondo.videoWidth, H / fondo.videoHeight);
+        const w = fondo.videoWidth * k, h = fondo.videoHeight * k;
+        ctx.drawImage(fondo, (W - w) / 2, (H - h) / 2, w, h);
+      } else {
+        const g = ctx.createLinearGradient(0, 0, W, H);
+        g.addColorStop(0, "#0b3a5c"); g.addColorStop(1, "#3f8f8a");
+        ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      }
+      ctx.fillStyle = "rgba(0,0,0,0.42)"; ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+      ctx.shadowColor = "rgba(0,0,0,.55)"; ctx.shadowBlur = 14;
+
+      ctx.globalAlpha = fade(t, 0, 1);
+      ctx.fillStyle = "#e0b867"; ctx.font = "bold 40px Georgia, serif";
+      ctx.fillText("NO TEMAS 365", W / 2, 170);
+
+      ctx.globalAlpha = fade(t, 1, 2);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 84px Georgia, serif";
+      ctx.fillText(cita, W / 2, 560);
+
+      // versículo: aparece y se va antes de la frase final
+      const aV = Math.min(fade(t, 2.5, 3.5), 1 - fade(t, 8.5, 9.5));
+      if (aV > 0) {
+        ctx.globalAlpha = aV; ctx.fillStyle = "#fff";
+        const aj = ajustarTexto(ctx, versiculo, 860, 760, 60, 32, fuenteSerif("normal"), 1.35);
+        ctx.font = fuenteSerif("normal").replace("{t}", aj.tam);
+        aj.lineas.forEach((l, i) => ctx.fillText(l, W / 2, 760 + i * aj.tam * 1.35));
+      }
+      const aF = fade(t, 9.3, 10.3);
+      if (aF > 0 && frase) {
+        ctx.globalAlpha = aF; ctx.fillStyle = "#f5e6c0";
+        const aj = ajustarTexto(ctx, frase, 860, 520, 56, 32, fuenteSerif("normal"), 1.35);
+        ctx.font = fuenteSerif("normal").replace("{t}", aj.tam);
+        aj.lineas.forEach((l, i) => ctx.fillText(l, W / 2, 800 + i * aj.tam * 1.35));
+      }
+      ctx.globalAlpha = fade(t, 10.3, 11.3);
+      ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.font = "36px Georgia, serif";
+      ctx.fillText("notemas365.org", W / 2, 1700);
+      ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+    }
+
+    dibujar(0);
+    const stream = canvas.captureStream(FPS);
+    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000 });
+    const trozos = [];
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) trozos.push(e.data); };
+    const terminado = new Promise((res) => { rec.onstop = res; });
+    rec.start(500);
+    const t0 = performance.now();
+    await new Promise((resolver) => {
+      function paso() {
+        const t = (performance.now() - t0) / 1000;
+        dibujar(Math.min(t, DUR));
+        avisar("Generando… " + Math.min(100, Math.round((t / DUR) * 100)) + " %");
+        if (t >= DUR) resolver(); else requestAnimationFrame(paso);
+      }
+      requestAnimationFrame(paso);
+    });
+    rec.stop(); await terminado;
+    if (fondo) { fondo.pause(); fondo.removeAttribute("src"); fondo.load(); }
+    return { blob: new Blob(trozos, { type: mime.split(";")[0] }), ext, sinFondo };
+  }
+
   function pintarDetalle(dia) {
     diaActual = dia;
     camposSucios.clear();
@@ -729,6 +889,22 @@
               <input type="url" placeholder="Pega aquí el enlace del video en pexels.com" required>
               <button type="submit" title="Usar este video" aria-label="Usar este video">➜</button>
             </form>
+          </div>
+          <div class="video-corto">
+            <h4>🎬 Video corto</h4>
+            <div class="vc-cuerpo">
+              <div class="vc-mini"><span class="vc-mini-txt">Aún sin generar</span></div>
+              <div class="vc-lado">
+                <label>Frase final <span class="msg-campo vc-msg-frase"></span></label>
+                <textarea class="vc-frase" placeholder="Una frase corta para el cierre del video">${escaparHTML(fraseVideoDe(dia))}</textarea>
+                <div class="vc-botones">
+                  <button type="button" class="fmt-btn vc-gen" title="Generar el video" aria-label="Generar el video">🎬</button>
+                  <a class="fmt-btn vc-bajar" title="Descargar" aria-label="Descargar" style="display:none;text-decoration:none;align-items:center;justify-content:center;">⬇</a>
+                  <button type="button" class="fmt-btn guardar-campo-btn guardar-icono vc-guardar" title="Guardar la frase" aria-label="Guardar la frase">💾</button>
+                </div>
+              </div>
+            </div>
+            <div class="vc-msg">Se arma en tu navegador (≈15 s). Deja esta pestaña a la vista mientras se genera.</div>
           </div>
         </div>
       </div>
@@ -811,6 +987,45 @@
         msgCopy.className = "msg-campo ok";
       });
     }
+
+    // --- Video corto -------------------------------------------------------
+    (function () {
+      const bloque = detalle.querySelector(".video-corto");
+      const area = bloque.querySelector(".vc-frase");
+      const msgFrase = bloque.querySelector(".vc-msg-frase");
+      const btnGen = bloque.querySelector(".vc-gen");
+      const btnBajar = bloque.querySelector(".vc-bajar");
+      const mini = bloque.querySelector(".vc-mini");
+      const msg = bloque.querySelector(".vc-msg");
+      vincularBotonGuardar({
+        boton: bloque.querySelector(".vc-guardar"),
+        escuchar: area,
+        valor: () => area.value,
+        guardar: () => guardarFraseVideo(dia.fila, area.value, msgFrase, dia),
+        msg: msgFrase,
+        nombre: "frase del video",
+      });
+      let urlGenerada = null;
+      btnGen.addEventListener("click", async () => {
+        btnGen.disabled = true;
+        msg.className = "vc-msg"; msg.textContent = "Preparando…";
+        try {
+          const res = await generarVideoCorto(dia, area.value.trim(), (t) => { msg.textContent = t; });
+          if (urlGenerada) URL.revokeObjectURL(urlGenerada);
+          urlGenerada = URL.createObjectURL(res.blob);
+          mini.innerHTML = '<video src="' + urlGenerada + '" muted loop playsinline autoplay></video>';
+          btnBajar.href = urlGenerada;
+          btnBajar.download = "notemas365-" + dia.fechaISO + "." + res.ext;
+          btnBajar.style.display = "inline-flex";
+          msg.className = "vc-msg ok";
+          msg.textContent = "¡Listo!" + (res.sinFondo ? " (sin el video de fondo: " + res.sinFondo + ")" : "") + (res.ext === "webm" ? " Formato WebM: tu navegador no hace MP4." : "");
+        } catch (e) {
+          msg.className = "vc-msg error";
+          msg.textContent = "No se pudo generar: " + e.message;
+        }
+        btnGen.disabled = false;
+      });
+    })();
 
     // --- Campos editables con formato (versículo y reflexión) -----------
     // Los dos funcionan igual: una barra de negrilla/resaltar/quitar sobre
