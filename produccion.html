@@ -114,6 +114,11 @@
     margin:0 0 14px; padding:10px 14px; border-radius:10px; font-size:14px; line-height:1.45;
     border:1px solid transparent;
   }
+  .aviso-versiculos.con-acciones{display:flex; align-items:center; justify-content:space-between; gap:12px; font-weight:600;}
+  .aviso-botones{display:flex; gap:8px; flex-shrink:0;}
+  .aviso-botones button{border:none; border-radius:8px; padding:6px 12px; font-weight:700; font-size:13px; cursor:pointer; color:#fff;}
+  .aviso-guardar{background:var(--boton);}
+  .aviso-descartar{background:#6b7280;}
   .aviso-versiculos.ok{background:#eef7ee; border-color:#cfe6cf; color:#2f6b2f;}
   .aviso-versiculos.pronto{background:#fff6e5; border-color:#f0d9a8; color:#8a5a00;}
   .aviso-versiculos.agotado{background:#fdecea; border-color:#f3b8b2; color:#a1291f; font-weight:600;}
@@ -147,13 +152,16 @@
   .reflexion-label{display:block; font-size:12px; font-weight:700; color:var(--texto-3); margin-bottom:4px; text-transform:uppercase; letter-spacing:.03em;}
   summary.reflexion-label{cursor:pointer; user-select:none; margin-bottom:0; padding:2px 0;}
   details.reflexion-edit summary.reflexion-label{margin-bottom:8px;}
-  .reflexion-toolbar{display:flex; align-items:center; gap:8px; margin-bottom:6px;}
+  .reflexion-toolbar{display:flex; align-items:center; gap:5px; margin-bottom:6px; flex-shrink:0;}
   .campo-encabezado{display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;}
   .campo-encabezado .reflexion-toolbar{margin-bottom:0;}
   .fmt-btn{
     background:var(--tarjeta); border:1px solid var(--borde); border-radius:6px; width:30px; height:30px;
     font-size:14px; cursor:pointer; color:var(--texto); line-height:1;
   }
+  .fmt-grupo{display:inline-flex; gap:5px; align-items:center; overflow:hidden; max-width:0; opacity:0; transition:max-width .22s ease, opacity .18s ease;}
+  .fmt-grupo.abierto{max-width:260px; opacity:1;}
+  .fmt-toggle{width:auto; padding:0 9px; font-weight:800; font-size:13px; white-space:nowrap;}
   .fmt-btn:hover{background:var(--suave);}
   .fmt-btn.fmt-bold b{font-weight:800;}
   .fmt-color-label{
@@ -241,6 +249,10 @@
   .msg{font-size:13px; margin-left:4px; width:100%;}
   .msg.ok{color:var(--ok);}
   .pagina-pexels{width:100%; margin-bottom:6px;}
+  .fila-aprobar{display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin:8px 0 10px;}
+  .fila-aprobar .pagina-pexels{width:auto; margin:0; flex:1 1 auto;}
+  .botones-aprobar{display:flex; gap:8px; flex-wrap:wrap;}
+  .botones-aprobar .aprobar-btn, .botones-aprobar .otro-btn{padding:7px 12px; font-size:13px;}
   .pagina-pexels a{color:var(--dorado-texto); font-size:13px; font-weight:600; text-decoration:none;}
   .pagina-pexels a:hover{text-decoration:underline;}
   .video-url{display:flex; gap:8px; width:100%; margin-top:2px;}
@@ -330,6 +342,11 @@
 
   let PASSWORD = "";
   let aprobadosSet = new Set();
+  const camposSucios = new Map(); // campos con cambios sin guardar → su botón 💾
+  window.addEventListener("beforeunload", (e) => {
+    if (camposSucios.size) { e.preventDefault(); e.returnValue = ""; }
+  });
+  let formatoAbierto = false; // la barra de formato arranca recogida
   let piezasPorDia = {}; // { 'yyyy-mm-dd': [vertical, cuadrada, copy] } con 1/0, del backend
   let diaActual = null;  // día que se está editando en el panel
   let resumenVersiculos = null; // { total, fechaInicio, ultimaFecha, restantes } del backend
@@ -433,6 +450,27 @@
     return formatearISO(original);
   }
 
+  // Barra de mensajes de arriba: si hay cambios sin guardar muestra ese
+  // aviso (con Guardar todo / Descartar); si no, el estado de los versículos.
+  function pintarBarraAviso() {
+    const caja = document.getElementById("aviso-versiculos");
+    if (!camposSucios.size) { pintarAvisoVersiculos(); return; }
+    caja.className = "aviso-versiculos pronto con-acciones";
+    caja.innerHTML = `<span>● Tienes cambios sin guardar en: ${[...camposSucios.keys()].join(", ")}</span>
+      <span class="aviso-botones">
+        <button type="button" class="aviso-guardar">💾 Guardar todo</button>
+        <button type="button" class="aviso-descartar">Descartar</button>
+      </span>`;
+    caja.style.display = "flex";
+    caja.querySelector(".aviso-guardar").addEventListener("click", () => {
+      [...camposSucios.values()].forEach((b) => { if (!b.disabled) b.click(); });
+    });
+    caja.querySelector(".aviso-descartar").addEventListener("click", () => {
+      camposSucios.clear();
+      seleccionarDia(fechaSeleccionada);
+    });
+  }
+
   function pintarAvisoVersiculos() {
     const caja = document.getElementById("aviso-versiculos");
     const r = resumenVersiculos;
@@ -526,6 +564,10 @@
 
   // ── Panel de detalle ────────────────────────────────────────
   async function seleccionarDia(fechaISO) {
+    if (camposSucios.size && fechaISO !== fechaSeleccionada &&
+        !confirm("Tienes cambios sin guardar (" + [...camposSucios.keys()].join(", ") + "). ¿Cambiar de día y perderlos?")) {
+      return;
+    }
     fechaSeleccionada = fechaISO;
     pintarCalendario();
     const detalle = document.getElementById("detalle");
@@ -606,6 +648,8 @@
 
   function pintarDetalle(dia) {
     diaActual = dia;
+    camposSucios.clear();
+    pintarBarraAviso();
     const detalle = document.getElementById("detalle");
     const fechaCap = dia.fecha.charAt(0).toUpperCase() + dia.fecha.slice(1);
     const etiquetaOrigen = dia.origen === "subido" ? "📤 Video propio"
@@ -660,20 +704,21 @@
             ${dia.videoActual ? '<button class="play-btn" title="Ver en movimiento">▶</button>' : ''}
           </div>
           <div class="estado">${etiquetaOrigen}${dia.videoActualizado ? ' · cambiado el ' + dia.videoActualizado : ''}</div>
-          ${dia.paginaPexels ? `
-          <div class="pagina-pexels">
-            <a href="${dia.paginaPexels}" target="_blank" rel="noopener">🔗 Ver este video en Pexels</a>
-          </div>` : ''}
+          <div class="fila-aprobar">
+            <div class="pagina-pexels">${dia.paginaPexels ? `<a href="${dia.paginaPexels}" target="_blank" rel="noopener">🔗 Ver este video en Pexels</a>` : ''}</div>
+            <div class="botones-aprobar">
+              <button class="aprobar-btn ${dia.aprobado ? 'activo' : ''}" data-aprobado="${dia.aprobado}">
+                ${dia.aprobado ? '✓ Aprobado' : 'Aprobar este día'}
+              </button>
+              <button class="otro-btn">🔄 Otro paisaje</button>
+            </div>
+          </div>
           ${dia.videoActual ? `
           <div class="video-url">
             <input type="text" readonly value="${dia.videoActual}" onclick="this.select()">
             <button type="button" class="copiar-url-btn">Copiar URL del archivo</button>
           </div>` : ''}
           <div class="acciones">
-            <button class="aprobar-btn ${dia.aprobado ? 'activo' : ''}" data-aprobado="${dia.aprobado}">
-              ${dia.aprobado ? '✓ Aprobado' : 'Aprobar este día'}
-            </button>
-            <button class="otro-btn">🔄 Otro paisaje</button>
             <span class="msg"></span>
             <form class="pexels-url-form">
               <input type="url" placeholder="Pega aquí el enlace del video en pexels.com" required>
@@ -748,6 +793,7 @@
         valor: () => areaCopy.value,
         guardar: () => guardarCopyRedes(dia.fila, areaCopy.value, msgCopy),
         msg: msgCopy,
+        nombre: "copy redes",
       });
       bloqueCopy.querySelector(".copiar-copy-btn").addEventListener("click", async () => {
         try {
@@ -802,6 +848,12 @@
         toolbar.addEventListener("click", (e) => e.stopPropagation());
         toolbar.addEventListener("mousedown", (e) => e.stopPropagation());
       }
+
+      bloque.querySelector(".fmt-toggle").addEventListener("click", () => {
+        formatoAbierto = !formatoAbierto;
+        detalle.querySelectorAll(".fmt-grupo").forEach((g) => g.classList.toggle("abierto", formatoAbierto));
+        detalle.querySelectorAll(".fmt-flecha").forEach((f) => { f.textContent = formatoAbierto ? "◂" : "▸"; });
+      });
 
       const btnExp = bloque.querySelector(".fmt-expandir");
       btnExp.addEventListener("click", () => editor.classList.toggle("expandido"));
@@ -861,6 +913,7 @@
             : guardarVersiculo(dia.fila, html, msg);
         },
         msg: msg,
+        nombre: campo === "reflexion" ? "reflexión" : "versículo",
       });
       // Negrita, resaltado y quitar formato también cuentan como cambio
       // (no siempre disparan el evento "input" del navegador).
@@ -873,12 +926,16 @@
   // Botón "Guardar" que solo se activa cuando hay un cambio sin guardar:
   // gris = nada pendiente, azul = hay cambios. Si el guardado falla, queda
   // azul para poder reintentar. Devuelve una función para forzar la revisión.
-  function vincularBotonGuardar({ boton, escuchar, valor, guardar, msg }) {
+  function vincularBotonGuardar({ boton, escuchar, valor, guardar, msg, nombre }) {
     let guardado = valor();
     boton.disabled = true;
     function revisar() {
       const hayCambio = valor() !== guardado;
       boton.disabled = !hayCambio;
+      if (nombre) {
+        if (hayCambio) camposSucios.set(nombre, boton); else camposSucios.delete(nombre);
+        pintarBarraAviso();
+      }
       if (hayCambio && msg && msg.className.indexOf("ok") !== -1) msg.textContent = "";
     }
     escuchar.addEventListener("input", revisar);
@@ -898,12 +955,15 @@
     return `
       <div class="reflexion-toolbar">
         ${conCopiarTodo ? '<button type="button" class="fmt-btn copiar-todo" title="Copiar cita, versículo y reflexión" aria-label="Copiar cita, versículo y reflexión">📄</button>' : ''}
-        <button type="button" class="fmt-btn fmt-bold" title="Negrita"><b>N</b></button>
-        <label class="fmt-color-label" title="Resaltar con color">
-          🖍️<input type="color" class="fmt-highlight-color" value="#FCE8B4">
-        </label>
-        <button type="button" class="fmt-btn fmt-clear" title="Quitar formato">✕</button>
-        <button type="button" class="fmt-btn fmt-expandir" title="Ver todo el texto / contraer" aria-label="Expandir">⤢</button>
+        <span class="fmt-grupo ${formatoAbierto ? "abierto" : ""}">
+          <button type="button" class="fmt-btn fmt-bold" title="Negrita"><b>N</b></button>
+          <label class="fmt-color-label" title="Resaltar con color">
+            🖍️<input type="color" class="fmt-highlight-color" value="#FCE8B4">
+          </label>
+          <button type="button" class="fmt-btn fmt-clear" title="Quitar formato">✕</button>
+          <button type="button" class="fmt-btn fmt-expandir" title="Ver todo el texto / contraer" aria-label="Expandir">⤢</button>
+        </span>
+        <button type="button" class="fmt-btn fmt-toggle" title="Mostrar u ocultar las herramientas de formato" aria-label="Formato">Aa <span class="fmt-flecha">${formatoAbierto ? "◂" : "▸"}</span></button>
         <button type="button" class="fmt-btn guardar-campo-btn guardar-icono" title="Guardar" aria-label="Guardar">💾</button>
       </div>`;
   }
