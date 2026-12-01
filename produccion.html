@@ -61,8 +61,17 @@
     border-radius:8px; font-size:15px; cursor:pointer;
   }
 
-  #app{display:none; max-width:1180px; margin:0 auto;}
+  #app{display:none; max-width:1760px; margin:0 auto;}
   .layout{display:flex; gap:24px; align-items:flex-start;}
+  /* En pantallas anchas la columna del calendario y la imagen vertical se
+     queda fija al hacer scroll, para no perderla con textos largos. */
+  @media (min-width:1100px){
+    #calendario{position:sticky; top:12px; max-height:calc(100vh - 24px); overflow-y:auto;}
+  }
+  @media (min-width:1500px){
+    #calendario{width:340px;}
+    .detalle-texto{flex:1.1 1 420px;}
+  }
   @media (max-width:720px){ .layout{flex-direction:column;} }
 
   /* ── Calendario ─────────────────────────────────────────────── */
@@ -153,7 +162,8 @@
     padding:10px 12px; border:1px solid var(--borde); border-radius:8px;
     font-size:14px; font-family:inherit; color:var(--texto); line-height:1.5;
   }
-  .reflexion-editor{background:var(--tarjeta);}
+  .reflexion-editor{background:var(--tarjeta); max-height:34vh; overflow-y:auto;}
+  .reflexion-editor.expandido, .copy-redes textarea.expandido{max-height:none;}
   .reflexion-editor [style*="background"]{color:#1a1a1a;} /* texto legible sobre el resaltado, también en oscuro */
   .reflexion-editor:empty::before{content:"Escribe la reflexión…"; color:var(--texto-3);}
   .reflexion-editor mark{background:inherit; padding:0 1px; border-radius:2px;}
@@ -169,7 +179,7 @@
   .guardar-campo-btn:disabled{background:var(--boton-off); color:#fff; cursor:default;}
   .copy-redes{margin-top:18px; padding-top:14px; border-top:1px solid var(--borde);}
   .copy-redes textarea{
-    width:100%; box-sizing:border-box; min-height:52px; resize:none; overflow:hidden; display:block;
+    width:100%; box-sizing:border-box; min-height:52px; max-height:34vh; resize:none; overflow-y:auto; display:block;
     padding:10px 12px; border:1px solid var(--borde); border-radius:8px; font:inherit; line-height:1.5;
   }
   .copy-redes textarea{background:var(--tarjeta); color:var(--texto);}
@@ -591,7 +601,7 @@
           <div class="campo-edit" data-campo="versiculo">
             <div class="reflexion-label campo-encabezado">
               <span>Versículo <span class="msg-campo"></span></span>
-              ${barraFormatoHTML()}
+              ${barraFormatoHTML(true)}
             </div>
             <div class="reflexion-editor campo-editor" contenteditable="true">${prepararTextoParaEditor(dia.versiculo)}</div>
           </div>
@@ -652,6 +662,7 @@
             <div class="reflexion-label campo-encabezado">
               <span>Copy redes <span class="msg-campo"></span></span>
               <div class="reflexion-toolbar">
+                <button type="button" class="fmt-btn fmt-expandir" title="Ver todo el texto / contraer" aria-label="Expandir">⤢</button>
                 <button type="button" class="fmt-btn copiar-copy-btn" title="Copiar el texto" aria-label="Copiar">📋</button>
                 <button type="button" class="fmt-btn guardar-campo-btn guardar-icono guardar-copy-btn" title="Guardar" aria-label="Guardar">💾</button>
               </div>
@@ -728,6 +739,9 @@
       const areaCopy = bloqueCopy.querySelector(".copy-redes-texto");
       const msgCopy = bloqueCopy.querySelector(".msg-campo");
       // La caja del copy crece o se encoge según lo escrito.
+      bloqueCopy.querySelector(".fmt-expandir").addEventListener("click", () => {
+        areaCopy.classList.toggle("expandido"); autoAjustar();
+      });
       const autoAjustar = () => { areaCopy.style.height = "auto"; areaCopy.style.height = areaCopy.scrollHeight + 2 + "px"; };
       areaCopy.addEventListener("input", autoAjustar);
       window.addEventListener("resize", autoAjustar);
@@ -791,6 +805,26 @@
       if (toolbar) {
         toolbar.addEventListener("click", (e) => e.stopPropagation());
         toolbar.addEventListener("mousedown", (e) => e.stopPropagation());
+      }
+
+      const btnExp = bloque.querySelector(".fmt-expandir");
+      btnExp.addEventListener("click", () => editor.classList.toggle("expandido"));
+
+      const btnTodo = bloque.querySelector(".copiar-todo");
+      if (btnTodo) {
+        btnTodo.addEventListener("click", async () => {
+          const texto = (sel) => {
+            const el = detalle.querySelector(`.campo-edit[data-campo="${sel}"] .campo-editor`);
+            return el ? el.innerText.trim() : "";
+          };
+          const todo = dia.referencia + "\n" + texto("versiculo") + "\n\n" + texto("reflexion");
+          try { await navigator.clipboard.writeText(todo); }
+          catch (e) {
+            const ta = document.createElement("textarea"); ta.value = todo; document.body.appendChild(ta);
+            ta.select(); document.execCommand("copy"); ta.remove();
+          }
+          msg.textContent = "¡Copiado!"; msg.className = "msg-campo ok";
+        });
       }
 
       const btnNegrita = bloque.querySelector(".fmt-bold");
@@ -864,14 +898,16 @@
 
   // La barra de formato es idéntica para el versículo y la reflexión —
   // se genera una sola vez y se repite en los dos bloques.
-  function barraFormatoHTML() {
+  function barraFormatoHTML(conCopiarTodo) {
     return `
       <div class="reflexion-toolbar">
+        ${conCopiarTodo ? '<button type="button" class="fmt-btn copiar-todo" title="Copiar cita, versículo y reflexión" aria-label="Copiar cita, versículo y reflexión">📄</button>' : ''}
         <button type="button" class="fmt-btn fmt-bold" title="Negrita"><b>N</b></button>
         <label class="fmt-color-label" title="Resaltar con color">
           🖍️<input type="color" class="fmt-highlight-color" value="#FCE8B4">
         </label>
         <button type="button" class="fmt-btn fmt-clear" title="Quitar formato">✕</button>
+        <button type="button" class="fmt-btn fmt-expandir" title="Ver todo el texto / contraer" aria-label="Expandir">⤢</button>
         <button type="button" class="fmt-btn guardar-campo-btn guardar-icono" title="Guardar" aria-label="Guardar">💾</button>
       </div>`;
   }
