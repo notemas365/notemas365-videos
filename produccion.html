@@ -125,7 +125,8 @@
   @media (max-width:640px){ .detalle-cols{flex-direction:column;} }
 
   .dia-fecha{font-weight:700; text-transform:capitalize; margin-bottom:2px;}
-  .dia-ref{color:var(--dorado-texto); font-weight:600; margin-bottom:10px;}
+  .dia-cabecera{display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 14px; margin-bottom:10px;}
+  .dia-ref{color:var(--dorado-texto); font-weight:600;}
   .campo-edit{margin-bottom:14px;}
   .reflexion-edit{margin-bottom:14px;}
   .reflexion-label{display:block; font-size:12px; font-weight:700; color:var(--texto-3); margin-bottom:4px; text-transform:uppercase; letter-spacing:.03em;}
@@ -148,10 +149,9 @@
     width:20px; height:20px; padding:0; border:none; background:none; cursor:pointer;
   }
   .reflexion-editor{
-    width:100%; min-height:160px; max-height:420px; overflow-y:auto;
+    width:100%; min-height:52px; /* crece solo según lo escrito */
     padding:10px 12px; border:1px solid var(--borde); border-radius:8px;
     font-size:14px; font-family:inherit; color:var(--texto); line-height:1.5;
-    resize:vertical;
   }
   .reflexion-editor{background:var(--tarjeta);}
   .reflexion-editor [style*="background"]{color:#1a1a1a;} /* texto legible sobre el resaltado, también en oscuro */
@@ -169,7 +169,7 @@
   .guardar-campo-btn:disabled{background:var(--boton-off); color:#fff; cursor:default;}
   .copy-redes{margin-top:18px; padding-top:14px; border-top:1px solid var(--borde);}
   .copy-redes textarea{
-    width:100%; box-sizing:border-box; min-height:130px; max-height:420px; resize:vertical;
+    width:100%; box-sizing:border-box; min-height:52px; resize:none; overflow:hidden; display:block;
     padding:10px 12px; border:1px solid var(--borde); border-radius:8px; font:inherit; line-height:1.5;
   }
   .copy-redes textarea{background:var(--tarjeta); color:var(--texto);}
@@ -583,8 +583,10 @@
     detalle.innerHTML = `
       <div class="detalle-cols">
         <div class="detalle-texto">
-          <div class="dia-fecha">${fechaCap}</div>
-          <div class="dia-ref">${dia.referencia}</div>
+          <div class="dia-cabecera">
+            <span class="dia-fecha">${fechaCap}</span>
+            <span class="dia-ref">${dia.referencia}</span>
+          </div>
           ${fechaOriginalSiRepetido(dia.fechaISO) ? `<div class="aviso-repite">↻ Este día REPITE el versículo del ${nombreFechaLarga(fechaOriginalSiRepetido(dia.fechaISO))}: ya no hay versículos nuevos. Agrega filas al Sheet.</div>` : ''}
           <div class="campo-edit" data-campo="versiculo">
             <div class="reflexion-label campo-encabezado">
@@ -725,6 +727,11 @@
     if (bloqueCopy) {
       const areaCopy = bloqueCopy.querySelector(".copy-redes-texto");
       const msgCopy = bloqueCopy.querySelector(".msg-campo");
+      // La caja del copy crece o se encoge según lo escrito.
+      const autoAjustar = () => { areaCopy.style.height = "auto"; areaCopy.style.height = areaCopy.scrollHeight + 2 + "px"; };
+      areaCopy.addEventListener("input", autoAjustar);
+      window.addEventListener("resize", autoAjustar);
+      requestAnimationFrame(autoAjustar);
       vincularBotonGuardar({
         boton: bloqueCopy.querySelector(".guardar-copy-btn"),
         escuchar: areaCopy,
