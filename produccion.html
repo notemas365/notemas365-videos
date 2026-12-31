@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <title>No Temas 365 — Producción</title>
 <script>
   (function(){
@@ -829,7 +832,7 @@
           }
         }
         const an = x1 - x0 + 1, al = y1 - y0 + 1;
-        if (px.length < 3 || al > (tipo === 2 ? 170 : 110)) continue;
+        if (px.length < 3 || al > 230) continue;
         piezas.push({ tipo, px, x0, x1, y0, y1, an, al, letra: al >= 5 && al <= 80 && an <= al * 9 });
       }
     });
@@ -864,8 +867,12 @@
       const ancho = g.x1 - g.x0 + 1, n = g.r.length;
       const lleno = g.r.reduce((s, q) => s + q.px.length, 0) / (ancho * (g.y1 - g.y0 + 1));
       if (g.y1 > h * 0.972 || n < 4 || ancho < g.alto * 3 || lleno < 0.16 || g.y1 - g.y0 > g.alto * 2.6) return;
-      const base = mediana(g.r.map((q) => q.y1));
-      const firmes = g.r.filter((q) => Math.abs(q.y1 - base) <= Math.max(1.5, g.alto * 0.1)).length / n;
+      // Los titulares pueden ir inclinados: primero se mide la pendiente del renglón.
+      const pend = [];
+      g.r.forEach((a, i) => g.r.slice(i + 1).forEach((b) => { if (Math.abs(b.x0 - a.x0) > 24) pend.push((b.y1 - a.y1) / (b.x0 - a.x0)); }));
+      const m = pend.length ? Math.max(-0.16, Math.min(0.16, mediana(pend))) : 0;
+      const base = mediana(g.r.map((q) => q.y1 - m * q.x0));
+      const firmes = g.r.filter((q) => Math.abs(q.y1 - m * q.x0 - base) <= Math.max(1.5, g.alto * 0.1)).length / n;
       const centrado = Math.abs((g.x0 + g.x1) / 2 - w / 2) < 32;
       g.centrado = centrado; g.firmes = firmes;
       if (centrado ? firmes >= (n < 9 ? 0.75 : 0.5) : n >= 6 && firmes >= (n >= 12 ? 0.58 : 0.68) && g.x0 > 12 && g.x1 < w - 3) seguros.push(g);
@@ -874,6 +881,14 @@
     // comillas, tildes, líneas de la cita y del pie de marca.
     const dentro = new Set(); seguros.forEach((g) => g.r.forEach((q) => dentro.add(q)));
     const zonas = seguros.slice();
+    // Trazo oscuro de color liso (azul marino o negro), como el de los titulares manuscritos.
+    const parejo = (q) => {
+      if (q.parejo !== undefined) return q.parejo;
+      const v = q.px.map((i) => [p[i * 4], p[i * 4 + 1], p[i * 4 + 2]]).sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]);
+      const osc = v.slice(0, v.length >> 1), t = [0, 1, 2].map((c) => osc.reduce((s, z) => s + z[c], 0) / osc.length);
+      const d = v.filter((z) => Math.hypot(z[0] - t[0], z[1] - t[1], z[2] - t[2]) < 45).length;
+      return (q.parejo = d > v.length * 0.6 && t[2] > t[1] + 10 && 0.299 * t[0] + 0.587 * t[1] + 0.114 * t[2] < 58);
+    };
     for (let vuelta = 0; vuelta < 4; vuelta++) {
       const sumar = [];
       grupos.forEach((g) => {
@@ -886,6 +901,7 @@
           const dx = Math.max(z.x0 - q.x1, q.x0 - z.x1), dy = Math.max(z.y0 - q.y1, q.y0 - z.y1);
           if (q.tipo === 2) return dy <= Math.min(24, Math.max(8, z.alto * 0.8)) && dx <= 26;
           // Titulares manuscritos: la palabra entera es un solo trazo grande y blanco.
+          if (q.tipo === 1 && z.r[0].tipo === 1 && q.al >= 28 && dy <= 24 && dx <= 26 && q.x0 > 10 && q.x1 < w - 10 && q.px.length < q.an * q.al * 0.75 && parejo(q)) return true;
           if (q.tipo === 3 && q.al >= 30 && q.an > q.al * 1.2 && dy <= 22 && dx <= 26 && q.px.length > q.an * q.al * 0.12 && q.px.reduce((t, i) => t + blanco[i], 0) / q.px.length > 218) return true;
           // Recuadro fino alrededor de la cita.
           if (q.tipo !== 1 && q.x0 < z.x0 && q.x1 > z.x1 && q.y0 < z.y0 && q.y1 > z.y1 && q.al < z.alto * 4 && q.an < (z.x1 - z.x0) * 1.8) return true;
@@ -976,6 +992,38 @@
     texto = texto.filter((q) => q.clase === 2 || (q.clase === 1 ? q.fila.luz || escrito.has(q) : !q.fila.luz));
     const huecos = new Set([...antes].filter((q) => !texto.includes(q)));
     // Descarta los restos de paisaje: lo que no tiene el mismo color parejo que las letras.
+    // Red de seguridad: letras sueltas de color liso y borde nítido que ninguna regla de renglón recogió.
+    const nitida = (q) => {
+      if (q.tipo !== 2 && global > 0 && enLista.length < 2) return false;
+      if (q.tipo === 1 || q.al < 16 || q.px.length < 60 || q.x0 < 8 || q.x1 > w - 9 || q.y1 > corte) return false;
+      const [a, b, c] = q.color, propio = new Set(q.px);
+      if (q.tipo === 2 ? !(a > 215 && b > 165 && c < 90) : Math.min(a, b, c) < 238) return false;
+      let liso = 0, borde = 0, n = 0;
+      q.px.forEach((i) => {
+        if (Math.hypot(p[i * 4] - a, p[i * 4 + 1] - b, p[i * 4 + 2] - c) < 26) liso++;
+        for (const d of [-3, 3, -3 * w, 3 * w]) { const j = i + d; if (j < 0 || j >= N || propio.has(j)) continue; n++; if (Math.hypot(p[j * 4] - a, p[j * 4 + 1] - b, p[j * 4 + 2] - c) > 110) borde++; }
+      });
+      return liso > q.px.length * 0.62 && borde > n * 0.8;
+    };
+    const pintar = (q) => {
+      if (q.color) return;
+      const v = q.px.map((i) => [p[i * 4], p[i * 4 + 1], p[i * 4 + 2]]).sort((x, y) => lum(...y) - lum(...x)).slice(0, Math.max(3, q.px.length >> 1));
+      q.color = [0, 1, 2].map((c) => v.reduce((t, z) => t + z[c], 0) / v.length); q.clase = q.tipo === 3 ? 0 : q.tipo;
+    };
+    const libres = piezas.filter((q) => q.tipo !== 1 && !texto.includes(q) && !huecos.has(q) && q.y1 < corte && !(tarjeta && q.y1 > tarjeta.y0 && q.y0 < tarjeta.y1));
+    const rescate = libres.filter((q) => { pintar(q); return nitida(q); });
+    // Las letras pequeñas del mismo renglón entran con las grandes.
+    for (let i = 0; i < rescate.length; i++) libres.forEach((o) => {
+      const q = rescate[i];
+      if (rescate.includes(o) || o.tipo !== q.tipo || o.al > q.al * 1.6 || o.px.length < 3) return;
+      if (Math.max(o.x0 - q.x1, q.x0 - o.x1) > 16 || o.y1 > q.y1 + 8 || o.y0 < q.y0 - 10 || Math.hypot(...o.color.map((v, k) => v - q.color[k])) > (o.al < 9 ? 110 : 45)) return;
+      rescate.push(o);
+    });
+    rescate.forEach((q) => {
+      // Una mancha blanca suelta, sin otras letras al lado, no es texto.
+      if (q.clase === 0 && q.al >= 12 && q.an < q.al * 1.5 && [...texto, ...rescate].filter((o) => o !== q && o.al > q.al * 0.3 && o.al < q.al * 3 && Math.abs(o.y1 - q.y1) < Math.max(4, q.al * 0.2) && Math.max(o.x0 - q.x1, q.x0 - o.x1) < Math.max(30, q.al * 1.5) && Math.max(o.y0 - q.y1, q.y0 - o.y1) < 0).length < 2) return;
+      q.segura = true; q.fila = q.fila || { luz: false, q: [q] }; texto.push(q);
+    });
     const vivos = new Set(texto);
     [0, 1, 2].forEach((c) => {
       const ref = texto.filter((q) => q.clase === c && seguros.some((g) => g.r.includes(q))), base = ref.length ? ref : texto.filter((q) => q.clase === c);
@@ -988,21 +1036,26 @@
         const dx = Math.max(g.x0 - q.x1, q.x0 - g.x1), dy = Math.max(g.y0 - q.y1, q.y0 - g.y1);
         return dx <= (solo ? 0 : g.alto * 1.3) && (dy <= -q.al * 0.5 ? q.al < g.alto * (solo ? 0.6 : 1.8) : dx <= 0 && dy <= g.alto * 0.45 && q.al < g.alto * 0.6);
       });
-      const puro = (q) => Math.min(...q.color) >= 232 && Math.max(...q.color) - Math.min(...q.color) <= 14;
+      const oro = (q) => q.clase === 2 && q.color[0] > 235 && q.color[1] / q.color[0] > 0.74 && q.color[1] / q.color[0] < 0.97 && q.color[2] < 62;
+      const liso = (q) => q.al < 12 || q.px.filter((i) => Math.hypot(p[i * 4] - q.color[0], p[i * 4 + 1] - q.color[1], p[i * 4 + 2] - q.color[2]) < 30).length > q.px.length * 0.5;
+      const puro = (q) => oro(q) || Math.min(...q.color) >= 232 && liso(q) && Math.max(...q.color) - Math.min(...q.color) <= 14;
       if (c !== 1) texto = texto.filter((q) => {
         if (q.clase === 0 && c === 0 && q.al >= 9 && !puro(q) && Math.max(...q.color) - Math.min(...q.color) > 34 && Math.abs((q.color[2] - q.color[0]) - (medio[2] - medio[0])) > 28) return false;
-        if (c === 0 && puro(q)) return true;
+        if (puro(q)) return true;
         if (q.clase !== c || q.icono || firme.has(q) || junto(q, true)) return true;
         return c === 0 ? Math.abs((q.color[2] - q.color[0]) - (medio[2] - medio[0])) < 20 : Math.abs(q.color[1] / q.color[0] - medio[1] / medio[0]) < 0.12;
       });
       if (c === 0 && global > 0) texto = texto.filter((q) => q.clase !== 0 || q.icono || puro(q) || junto(q));
-      texto = texto.filter((q) => q.clase !== c || Math.hypot(...medio.map((v, k) => v - q.color[k])) < (q.icono || (q.al < 14 && (!q.fila || mediana(q.fila.q.map((o) => o.al)) < 16)) ? 95 : c === 2 ? 62 : c === 0 && q.al > 18 ? 38 : 48));
+      // Texto azul marino: los árboles y sombras del paisaje son verdosos o grises.
+      if (c === 1 && medio[2] - medio[1] > 25) texto = texto.filter((q) => q.clase !== 1 || q.color[2] - q.color[1] > (medio[2] - medio[1]) * 0.4);
+      texto = texto.filter((q) => q.clase !== c || oro(q) || Math.hypot(...medio.map((v, k) => v - q.color[k])) < (q.icono || (q.al < 14 && (!q.fila || mediana(q.fila.q.map((o) => o.al)) < 16)) ? 95 : c === 2 ? 62 : c === 0 && q.al > 18 ? 38 : 48));
     });
     // Y lo que queda lejos de los renglones de texto claramente reconocidos.
     const vale = new Set(texto);
     const bloques = seguros.map((g) => ({ g, n: g.r.filter((q) => !huecos.has(q)).length, r: g.r.filter((q) => vale.has(q)) }))
-      .filter(({ g, n, r }) => r.length >= 5 && r.length >= n * 0.7 && g.firmes >= (r.length > 8 ? 0.55 : 0.72) && (g.centrado || enLista.includes(g))).map(({ r }) => caja(r));
-    const quedan = new Set();
+      .filter(({ g, n, r }) => r.length >= 5 && r.length >= n * 0.7 && g.firmes >= (r.length > 8 ? 0.55 : 0.72) && (g.centrado || enLista.includes(g) || (g.firmes >= 0.72 && r.length >= 8 && r.filter((q) => q.clase === 0 && Math.min(...q.color) > 228).length > r.length * 0.7))).map(({ r }) => caja(r));
+    const quedan = new Set(texto.filter((q) => q.segura));
+    quedan.forEach((q) => bloques.push(caja([q])));
     for (let vuelta = 0; vuelta < 8; vuelta++) {
       let cambio = 0;
       texto.forEach((q) => {
