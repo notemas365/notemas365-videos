@@ -971,7 +971,14 @@
       return n > t * 0.7;
     };
     const sobreAmarillo = texto.filter((q) => q.clase === 1 && lum(...q.color) < 62 && enAmarillo(q));
-    const escrito = new Set(sobreAmarillo.filter((q) => sobreAmarillo.filter((o) => Math.abs(o.y1 - q.y1) < Math.max(o.al, q.al) * 0.6).length >= 4));
+    // Letras sobre un trazo o una etiqueta amarilla: todo lo que las rodea es amarillo. El hueco de una "o" amarilla no lo es.
+    const escrito = new Set(sobreAmarillo.filter((q) => {
+      const fila = sobreAmarillo.filter((o) => Math.abs(o.y1 - q.y1) < Math.max(o.al, q.al) * 0.6);
+      if (fila.length < 4) return false;
+      const B = caja(fila), letra = new Set(fila.flatMap((o) => o.px)); let n = 0, t = 0;
+      for (let Y = B.y0; Y <= B.y1; Y++) for (let X = B.x0; X <= B.x1; X++) { t++; const i = Y * w + X; if (amar[i] || letra.has(i) || Math.min(p[i * 4], p[i * 4 + 1]) - p[i * 4 + 2] > 60) n++; }
+      return n > t * 0.9;
+    }));
     const filas = [];
     texto.filter((q) => q.clase !== 2).sort((a, b) => b.al - a.al).forEach((q) => {
       let f = filas.find((o) => Math.min(o.y1, q.y1) - Math.max(o.y0, q.y0) > 0.6 * q.al);
@@ -1024,6 +1031,13 @@
       if (q.clase === 0 && q.al >= 12 && q.an < q.al * 1.5 && [...texto, ...rescate].filter((o) => o !== q && o.al > q.al * 0.3 && o.al < q.al * 3 && Math.abs(o.y1 - q.y1) < Math.max(4, q.al * 0.2) && Math.max(o.x0 - q.x1, q.x0 - o.x1) < Math.max(30, q.al * 1.5) && Math.max(o.y0 - q.y1, q.y0 - o.y1) < 0).length < 2) return;
       q.segura = true; q.fila = q.fila || { luz: false, q: [q] }; texto.push(q);
     });
+    // El sol, su resplandor, las nubes y la espuma cambian de tono por dentro; las letras tienen un color parejo.
+    const soles = texto.filter((q) => {
+      if (q.tipo === 1 || q.al < 14 || q.px.length < (q.tipo === 2 ? 400 : 150)) return false;
+      const propio = new Set(q.px), v = q.px.filter((i) => propio.has(i - 1) && propio.has(i + 1) && propio.has(i - w) && propio.has(i + w)).map((i) => p[i * 4 + 1]).sort((x, y) => x - y);
+      return v.length > (q.tipo === 2 ? 60 : 40) && v[v.length * 0.9 | 0] - v[v.length * 0.1 | 0] > 36;
+    });
+    if (soles.length) texto = texto.filter((q) => !soles.includes(q) && (seguros.some((g) => g.centrado && g.r.includes(q)) || !soles.some((o) => o.tipo === 2 && q.x0 >= o.x0 - 4 && q.x1 <= o.x1 + 4 && q.y0 >= o.y0 - 4 && q.y1 <= o.y1 + 4)));
     const vivos = new Set(texto);
     [0, 1, 2].forEach((c) => {
       const ref = texto.filter((q) => q.clase === c && seguros.some((g) => g.r.includes(q))), base = ref.length ? ref : texto.filter((q) => q.clase === c);
