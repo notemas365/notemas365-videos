@@ -765,28 +765,368 @@
       i.src = url + (url.indexOf("?") === -1 ? "?" : "&") + "v=" + Date.now();
     });
   }
-  // Separa el texto de la imagen vertical (azul oscuro + amarillo) en una capa
-  // transparente, para ponerlo igual sobre el video de fondo.
+  // Localiza el texto de la imagen vertical (titular, versículo, cita y subrayados),
+  // esté donde esté y sea blanco, amarillo u oscuro, y lo recorta letra por letra:
+  // devuelve las letras en una capa transparente, sin nada del fondo original.
   function capaDeTexto(img, W, H) {
-    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const w = 540, h = 960, N = w * h;
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
     const x = c.getContext("2d", { willReadFrequently: true });
-    x.drawImage(img, 0, 0, W, H);
-    const d = x.getImageData(0, 0, W, H), p = d.data;
-    const y0 = Math.round(H * 0.1435), y1 = Math.round(H * 0.5263);
-    for (let y = 0; y < H; y++) {
-      for (let xx = 0; xx < W; xx++) {
-        const i = (y * W + xx) * 4;
-        if (y < y0 || y > y1) { p[i + 3] = 0; continue; }
-        const R = p[i], B = p[i + 2];
-        const amar = Math.min(1, Math.max(0, (R - B - 70) / 90));
-        const navy = Math.min(1, Math.max(0, (190 - B) / 100)) * (1 - amar);
-        const a = Math.min(1, navy + amar);
-        if (amar > 0.3) { p[i] = 245; p[i + 1] = 196; p[i + 2] = 0; } else { p[i] = 11; p[i + 1] = 31; p[i + 2] = 77; }
-        p[i + 3] = Math.round(a * 255);
+    x.drawImage(img, 0, 0, w, h);
+    const p = x.getImageData(0, 0, w, h).data;
+    // Mínimo (o máximo) en una ventana cuadrada, por filas y luego por columnas.
+    function ventana(src, r, max) {
+      const pasar = (a, n, m, paso, salto) => {
+        const o = new Float32Array(N), q = new Int32Array(n);
+        for (let j = 0; j < m; j++) {
+          let ini = 0, fin = 0; const b = j * salto;
+          for (let i = 0; i < n + r; i++) {
+            if (i < n) {
+              const v = a[b + i * paso];
+              while (fin > ini && (max ? a[b + q[fin - 1] * paso] <= v : a[b + q[fin - 1] * paso] >= v)) fin--;
+              q[fin++] = i;
+            }
+            const k = i - r;
+            if (k >= 0) { while (q[ini] < k - r) ini++; o[b + k * paso] = a[b + q[ini] * paso]; }
+          }
+        }
+        return o;
+      };
+      return pasar(pasar(src, w, h, 1, w), h, w, w, 1);
+    }
+    const claro = new Float32Array(N), blanco = new Float32Array(N), oscuro = new Float32Array(N), amar = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      const R = p[i * 4], G = p[i * 4 + 1], B = p[i * 4 + 2];
+      claro[i] = 0.5 * Math.min(R, G, B) + 0.5 * (0.299 * R + 0.587 * G + 0.114 * B);
+      blanco[i] = Math.min(R, G, B);
+      oscuro[i] = 255 - (0.299 * R + 0.587 * G + 0.114 * B);
+      amar[i] = R > 165 && G > R * 0.64 && G < R * 1.02 && B < G * 0.62 ? 255 : 0;
+    }
+    const realce = (a, r) => { const f = ventana(ventana(a, r, false), r, true); return a.map((v, i) => v - f[i]); };
+    const rc = realce(claro, 13), rb = realce(blanco, 13), ro = realce(oscuro, 13), ra = realce(amar, 32);
+    const capas = [
+      claro.map((v, i) => (v > 145 && rc[i] > 50 ? 1 : 0)),
+      oscuro.map((v, i) => (v > 165 && ro[i] > 75 ? 1 : 0)),
+      ra.map((v) => (v > 0 ? 1 : 0)),
+      blanco.map((v, i) => (v > 165 && rb[i] > 60 ? 1 : 0)),
+    ];
+    // Agrupa los píxeles en piezas (letras, trazos).
+    const piezas = [], pila = new Int32Array(N);
+    capas.forEach((m, tipo) => {
+      const visto = new Uint8Array(N);
+      for (let s = 0; s < N; s++) {
+        if (!m[s] || visto[s]) continue;
+        let n = 0, x0 = w, x1 = 0, y0 = h, y1 = 0; const px = [];
+        pila[n++] = s; visto[s] = 1;
+        while (n) {
+          const i = pila[--n], X = i % w, Y = (i / w) | 0; px.push(i);
+          if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y;
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            const a = X + dx, b = Y + dy;
+            if (a < 0 || b < 0 || a >= w || b >= h) continue;
+            const k = b * w + a;
+            if (m[k] && !visto[k]) { visto[k] = 1; pila[n++] = k; }
+          }
+        }
+        const an = x1 - x0 + 1, al = y1 - y0 + 1;
+        if (px.length < 3 || al > (tipo === 2 ? 170 : 110)) continue;
+        piezas.push({ tipo, px, x0, x1, y0, y1, an, al, letra: al >= 5 && al <= 80 && an <= al * 9 });
+      }
+    });
+    // Una pieza es texto si forma renglón: varias vecinas de tamaño parecido y misma base.
+    const letras = piezas.filter((q) => q.letra).sort((a, b) => a.x0 - b.x0);
+    const padre = letras.map((_, i) => i);
+    const raiz = (i) => { while (padre[i] !== i) i = padre[i] = padre[padre[i]]; return i; };
+    for (let i = 0; i < letras.length; i++) {
+      const a = letras[i];
+      for (let j = i + 1; j < letras.length; j++) {
+        const b = letras[j], mayor = Math.max(a.al, b.al), menor = Math.min(a.al, b.al);
+        if (a.tipo + b.tipo === 3 && a.tipo % 3 === 0) continue;
+        if (b.x0 - a.x1 > 60) { if (b.x0 - a.x0 > 400) break; continue; }
+        if (menor * 2.4 < mayor || b.x0 - a.x1 > mayor * 1.1) continue;
+        if (Math.abs(a.y1 - b.y1) > mayor * 0.35) continue;
+        padre[raiz(i)] = raiz(j);
       }
     }
-    x.putImageData(d, 0, 0);
-    return c;
+    const renglones = {};
+    letras.forEach((q, i) => { (renglones[raiz(i)] = renglones[raiz(i)] || []).push(q); });
+    const caja = (r) => ({
+      r, x0: Math.min(...r.map((q) => q.x0)), x1: Math.max(...r.map((q) => q.x1)),
+      y0: Math.min(...r.map((q) => q.y0)), y1: Math.max(...r.map((q) => q.y1)),
+      alto: r.reduce((s, q) => s + q.al, 0) / r.length,
+    });
+    const mediana = (v) => v.sort((a, b) => a - b)[v.length >> 1];
+    // Renglones seguros: letras parejas, apoyadas en la misma base. Se exige más a
+    // los que no están centrados, para no confundir hojas, espuma o nieve con texto.
+    const grupos = Object.values(renglones).map(caja);
+    const seguros = [];
+    grupos.forEach((g) => {
+      const ancho = g.x1 - g.x0 + 1, n = g.r.length;
+      const lleno = g.r.reduce((s, q) => s + q.px.length, 0) / (ancho * (g.y1 - g.y0 + 1));
+      if (g.y1 > h * 0.972 || n < 4 || ancho < g.alto * 3 || lleno < 0.16 || g.y1 - g.y0 > g.alto * 2.6) return;
+      const base = mediana(g.r.map((q) => q.y1));
+      const firmes = g.r.filter((q) => Math.abs(q.y1 - base) <= Math.max(1.5, g.alto * 0.1)).length / n;
+      const centrado = Math.abs((g.x0 + g.x1) / 2 - w / 2) < 32;
+      g.centrado = centrado; g.firmes = firmes;
+      if (centrado ? firmes >= (n < 9 ? 0.75 : 0.5) : n >= 6 && firmes >= (n >= 12 ? 0.58 : 0.68) && g.x0 > 12 && g.x1 < w - 3) seguros.push(g);
+    });
+    // Suma lo que va pegado a un renglón seguro: subrayados, letras grandes unidas,
+    // comillas, tildes, líneas de la cita y del pie de marca.
+    const dentro = new Set(); seguros.forEach((g) => g.r.forEach((q) => dentro.add(q)));
+    const zonas = seguros.slice();
+    for (let vuelta = 0; vuelta < 4; vuelta++) {
+      const sumar = [];
+      grupos.forEach((g) => {
+        if (dentro.has(g.r[0]) || g.r.length < 2 || !g.centrado || g.x0 < 12 || g.x1 > w - 12) return;
+        if (zonas.some((z) => Math.max(z.y0 - g.y1, g.y0 - z.y1) < z.alto * 1.3 && g.alto < z.alto * 3 && g.alto > z.alto * 0.4)) sumar.push(g);
+      });
+      piezas.forEach((q) => {
+        if (dentro.has(q) || q.x0 < 3 || q.x1 > w - 4) return;
+        const pegada = zonas.some((z) => {
+          const dx = Math.max(z.x0 - q.x1, q.x0 - z.x1), dy = Math.max(z.y0 - q.y1, q.y0 - z.y1);
+          if (q.tipo === 2) return dy <= Math.min(24, Math.max(8, z.alto * 0.8)) && dx <= 26;
+          // Titulares manuscritos: la palabra entera es un solo trazo grande y blanco.
+          if (q.tipo === 3 && q.al >= 30 && q.an > q.al * 1.2 && dy <= 22 && dx <= 26 && q.px.length > q.an * q.al * 0.12 && q.px.reduce((t, i) => t + blanco[i], 0) / q.px.length > 218) return true;
+          // Recuadro fino alrededor de la cita.
+          if (q.tipo !== 1 && q.x0 < z.x0 && q.x1 > z.x1 && q.y0 < z.y0 && q.y1 > z.y1 && q.al < z.alto * 4 && q.an < (z.x1 - z.x0) * 1.8) return true;
+          if (q.al > z.alto * 1.9 || q.an > z.alto * (q.al < 6 ? 12 : 6)) return false;
+          return dy <= -q.al * 0.5 ? dx <= z.alto * 2.4 : dx <= 0 && dy <= z.alto * 0.35 && q.al < z.alto * 0.7;
+        });
+        if (pegada) sumar.push(caja([q]));
+      });
+      // Renglón vecino que no se reconoció solo (letras unidas o muy finas).
+      zonas.forEach((z) => [-1, 1].forEach((lado) => {
+        const a = lado > 0 ? z.y1 - z.alto * 0.3 : z.y0 - z.alto * 2.1, b = lado > 0 ? z.y1 + z.alto * 2.1 : z.y0 + z.alto * 0.3;
+        [0, 1, 3].forEach((tipo) => {
+          const v = piezas.filter((q) => !dentro.has(q) && q.tipo === tipo && q.x0 > 14 && q.x1 < w - 14 && q.y0 >= a && q.y1 <= b && q.al >= z.alto * 0.45 && q.al <= z.alto * 2.1);
+          if (v.length < 3) return;
+          const g = caja(v), ancho = v.reduce((t, q) => t + q.an, 0), base = mediana(v.map((q) => q.y1));
+          const firmes = v.filter((q) => Math.abs(q.y1 - base) <= Math.max(2, g.alto * 0.15)).length / v.length;
+          if (Math.abs((g.x0 + g.x1) / 2 - w / 2) < 34 && ancho > (g.x1 - g.x0) * 0.45 && firmes >= 0.5) sumar.push(g);
+        });
+      }));
+      if (!sumar.length) break;
+      sumar.forEach((g) => { g.r.forEach((q) => dentro.add(q)); if (g.r.length > 1 || ((g.r[0].tipo === 2 || g.r[0].al >= 30) && g.r[0].px.length > 60)) zonas.push(g); });
+    }
+    if (!seguros.length) return null;
+    // Pie de marca: se quita de aquí, porque se dibuja aparte con el identificador original.
+    const pies = seguros.filter((g) => {
+      const T = g.x1 - g.x0, cx = (g.x0 + g.x1) / 2;
+      return g.y0 > h * 0.8 && g.r.length >= 7 && T > 100 && T < 290 && cx > w * 0.51 && cx < w * 0.57;
+    }).sort((a, b) => b.y1 - a.y1);
+    let pie = pies[0], corte = h;
+    if (pie) {
+      pies.forEach((g) => { if (g.y0 < pie.y0 && pies[0].y0 - g.y1 < 16 && (Math.abs(g.x0 - pies[0].x0) < 26 || Math.abs(g.x1 - pies[0].x1) < 12)) pie = g; });
+      const T = pie.x1 - pie.x0;
+      corte = pie.y0 - T * 0.07;
+      pie = { ancho: T * 1.8 / w, cy: (pie.y0 + T * 0.1) / h };
+    }
+    let texto = [...dentro].filter((q) => (q.y0 + q.y1) / 2 < corte);
+    // Listas con iconos (renglones con el mismo margen izquierdo).
+    const enLista = seguros.filter((g) => g.x0 > w * 0.28 && g.y0 < h * 0.85 && seguros.some((e) => e !== g && Math.abs(e.x0 - g.x0) < 8 && Math.abs(e.x1 - g.x1) > 25 && Math.abs(e.y0 - g.y0) < 110));
+    let tarjeta = null;
+    if (enLista.length > 1) {
+      const L = caja(enLista.flatMap((g) => g.r)), ys = enLista.map((g) => g.y0).sort((a, b) => a - b);
+      const saltos = ys.slice(1).map((y, i) => y - ys[i]).filter((d) => d > 45 && d < 130), P = saltos.length ? Math.min(...saltos) : 0;
+      let y0 = L.y0, y1 = L.y1;
+      const hay = (y) => piezas.filter((q) => q.letra && q.tipo === 1 && q.x0 > L.x0 - 24 && q.x1 < w - 30 && q.y0 > y - 14 && q.y1 < y + 40 && q.al < 40).length > 5
+        && piezas.filter((q) => q.tipo !== 1 && q.tipo !== 2 && q.x0 > L.x0 - 40 && q.x0 < L.x0 - 8 && q.y0 > y - 14 && q.y1 < y + 40).length < 2;
+      const oscura = enLista.filter((g) => g.r[0].tipo === 1).length > enLista.length / 2;
+      if (P && oscura && hay(ys[0] - P)) y0 = ys[0] - P;
+      if (P && oscura && hay(ys[ys.length - 1] + P)) y1 = ys[ys.length - 1] + P + 30;
+      if (oscura) tarjeta = { x0: L.x0 - 142, x1: w - 28, y0: y0 - 32, y1: y1 + 26 }; // letras oscuras sobre recuadros: va el bloque completo
+      else piezas.forEach((q) => { if (q.tipo !== 1 && !dentro.has(q) && q.x0 > L.x0 - 95 && q.x1 < w - 3 && q.y0 > y0 - 16 && q.y1 < y1 + 16 && q.al < 60) { q.icono = true; texto.push(q); } });
+      if (tarjeta) texto = texto.filter((q) => q.y1 < tarjeta.y0 || q.y0 > tarjeta.y1);
+    }
+    // Color propio de cada pieza, y si es claro (0), amarillo (2) u oscuro (1).
+    const lum = (r, g, b) => 0.299 * r + 0.587 * g + 0.114 * b;
+    texto.forEach((q) => {
+      const v = q.px.map((i) => [p[i * 4], p[i * 4 + 1], p[i * 4 + 2]]).sort((a, b) => lum(...b) - lum(...a));
+      if (q.tipo === 1) v.reverse();
+      const n = Math.max(3, v.length * (q.al < 16 ? 0.3 : 0.5) | 0), t = v.slice(0, n);
+      q.color = [0, 1, 2].map((c) => t.reduce((s, z) => s + z[c], 0) / t.length);
+      q.clase = q.tipo === 3 ? 0 : q.tipo;
+    });
+    // Los huecos entre letras blancas parecen letras oscuras, y al revés. En cada
+    // renglón se queda el tono que más se aparta de lo que rodea al renglón.
+    const enAmarillo = (q) => {
+      let n = 0, t = 0;
+      for (let X = q.x0 - 3; X <= q.x1 + 3; X++) for (const Y of [q.y0 - 3, q.y1 + 3]) if (X >= 0 && X < w && Y >= 0 && Y < h) { t++; if (amar[Y * w + X]) n++; }
+      return n > t * 0.7;
+    };
+    const sobreAmarillo = texto.filter((q) => q.clase === 1 && lum(...q.color) < 62 && enAmarillo(q));
+    const escrito = new Set(sobreAmarillo.filter((q) => sobreAmarillo.filter((o) => Math.abs(o.y1 - q.y1) < Math.max(o.al, q.al) * 0.6).length >= 4));
+    const filas = [];
+    texto.filter((q) => q.clase !== 2).sort((a, b) => b.al - a.al).forEach((q) => {
+      let f = filas.find((o) => Math.min(o.y1, q.y1) - Math.max(o.y0, q.y0) > 0.6 * q.al);
+      if (!f) filas.push(f = { y0: q.y0, y1: q.y1, q: [] });
+      f.q.push(q); q.fila = f;
+    });
+    const area = (l) => l.reduce((t, o) => t + o.px.length, 0), prom = (l) => l.reduce((t, o) => t + lum(...o.color) * o.px.length, 0) / area(l);
+    filas.forEach((f) => {
+      const osc = f.q.filter((o) => o.clase === 1 && !escrito.has(o)), cla = f.q.filter((o) => o.clase === 0), B = caja(f.q), borde = [];
+      for (let X = B.x0; X <= B.x1; X += 2) for (const Y of [B.y0 - 5, B.y0 - 6, B.y1 + 5, B.y1 + 6]) if (Y >= 0 && Y < h) { const i = Y * w + X; if (!amar[i]) borde.push(lum(p[i * 4], p[i * 4 + 1], p[i * 4 + 2])); }
+      const alr = borde.length ? mediana(borde) : 0;
+      f.voto = (osc.length ? Math.abs(prom(osc) - alr) : 0) - (cla.length ? Math.abs(prom(cla) - alr) : osc.length && alr > 130 ? 0 : 128);
+      f.peso = area(f.q);
+    });
+    const global = filas.reduce((t, f) => t + f.voto * f.peso, 0) / filas.reduce((t, f) => t + f.peso, 1);
+    filas.forEach((f) => { f.luz = f.q.filter((o) => o.clase === 1).length < 4 && global < 0 ? false : f.voto + Math.max(-60, Math.min(60, global)) > 0; });
+    const antes = new Set(texto);
+    texto = texto.filter((q) => q.clase === 2 || (q.clase === 1 ? q.fila.luz || escrito.has(q) : !q.fila.luz));
+    const huecos = new Set([...antes].filter((q) => !texto.includes(q)));
+    // Descarta los restos de paisaje: lo que no tiene el mismo color parejo que las letras.
+    const vivos = new Set(texto);
+    [0, 1, 2].forEach((c) => {
+      const ref = texto.filter((q) => q.clase === c && seguros.some((g) => g.r.includes(q))), base = ref.length ? ref : texto.filter((q) => q.clase === c);
+      if (!base.length) return;
+      const medio = [0, 1, 2].map((k) => { const v = base.flatMap((q) => Array(Math.ceil(q.px.length / 20)).fill(q.color[k])); return mediana(v); });
+      const firme = new Set(base);
+      // Tildes, puntos y palabras sueltas del mismo renglón: siempre se conservan.
+      const claros = seguros.filter((g) => g.r.filter((q) => q.clase !== 1 && vivos.has(q)).length > g.r.length / 2);
+      const junto = (q, solo) => claros.some((g) => {
+        const dx = Math.max(g.x0 - q.x1, q.x0 - g.x1), dy = Math.max(g.y0 - q.y1, q.y0 - g.y1);
+        return dx <= (solo ? 0 : g.alto * 1.3) && (dy <= -q.al * 0.5 ? q.al < g.alto * (solo ? 0.6 : 1.8) : dx <= 0 && dy <= g.alto * 0.45 && q.al < g.alto * 0.6);
+      });
+      const puro = (q) => Math.min(...q.color) >= 232 && Math.max(...q.color) - Math.min(...q.color) <= 14;
+      if (c !== 1) texto = texto.filter((q) => {
+        if (q.clase === 0 && c === 0 && q.al >= 9 && !puro(q) && Math.max(...q.color) - Math.min(...q.color) > 34 && Math.abs((q.color[2] - q.color[0]) - (medio[2] - medio[0])) > 28) return false;
+        if (c === 0 && puro(q)) return true;
+        if (q.clase !== c || q.icono || firme.has(q) || junto(q, true)) return true;
+        return c === 0 ? Math.abs((q.color[2] - q.color[0]) - (medio[2] - medio[0])) < 20 : Math.abs(q.color[1] / q.color[0] - medio[1] / medio[0]) < 0.12;
+      });
+      if (c === 0 && global > 0) texto = texto.filter((q) => q.clase !== 0 || q.icono || puro(q) || junto(q));
+      texto = texto.filter((q) => q.clase !== c || Math.hypot(...medio.map((v, k) => v - q.color[k])) < (q.icono || (q.al < 14 && (!q.fila || mediana(q.fila.q.map((o) => o.al)) < 16)) ? 95 : c === 2 ? 62 : c === 0 && q.al > 18 ? 38 : 48));
+    });
+    // Y lo que queda lejos de los renglones de texto claramente reconocidos.
+    const vale = new Set(texto);
+    const bloques = seguros.map((g) => ({ g, n: g.r.filter((q) => !huecos.has(q)).length, r: g.r.filter((q) => vale.has(q)) }))
+      .filter(({ g, n, r }) => r.length >= 5 && r.length >= n * 0.7 && g.firmes >= (r.length > 8 ? 0.55 : 0.72) && (g.centrado || enLista.includes(g))).map(({ r }) => caja(r));
+    const quedan = new Set();
+    for (let vuelta = 0; vuelta < 8; vuelta++) {
+      let cambio = 0;
+      texto.forEach((q) => {
+        if (quedan.has(q)) return;
+        const cerca = bloques.some((z) => {
+          const dx = Math.max(z.x0 - q.x1, q.x0 - z.x1), dy = Math.max(z.y0 - q.y1, q.y0 - z.y1), m = Math.min(q.al, z.y1 - z.y0 + 1);
+          if (q.icono) return true;
+          if (dx > z.alto * 0.7 && q.al < z.alto * 0.33 && q.an < z.alto * 1.2) return false;
+          if (q.al < 6 && q.an > 16 && dy <= 0) return dx <= z.alto * 3.5;
+          return dy <= -m * 0.3 ? dx <= Math.max(16, z.alto * 1.8) : dy <= Math.max(14, Math.min(44, z.alto * 1.9)) && dx <= 6 && (q.al >= z.alto * 0.4 || q.an >= z.alto * 1.5 || dy <= z.alto * 0.4);
+        });
+        if (cerca) { quedan.add(q); cambio++; if (q.px.length > 25 && q.al > 6) bloques.push({ ...caja([q]), alto: Math.min(q.al, 40) }); }
+      });
+      if (!cambio) break;
+    }
+    if (bloques.length) texto = texto.filter((q) => quedan.has(q));
+    if (!texto.length) return null;
+    // Trazos finos dorados que se confunden con el fondo: líneas y recuadro de la cita, iconos de la lista.
+    const dorado = new Float32Array(N);
+    for (let i = 0; i < N; i++) dorado[i] = Math.min(p[i * 4], p[i * 4 + 1]) - p[i * 4 + 2];
+    const rf = realce(dorado, 6), rg = realce(dorado, 14), linea = rf.map((v, i) => Math.max(v, rc[i] * 0.6)), usados = new Set(texto.flatMap((q) => q.px));
+    const finos = (rd, x0, y0, x1, y1, sirve) => {
+      const visto = new Set();
+      for (let Y = Math.max(0, y0 | 0); Y <= Math.min(h - 1, y1); Y++) for (let X = Math.max(0, x0 | 0); X <= Math.min(w - 1, x1); X++) {
+        if (visto.has(Y * w + X) || rd[Y * w + X] < 26) continue;
+        const px = [], cola = [Y * w + X]; visto.add(Y * w + X);
+        while (cola.length) {
+          const i = cola.pop(), a = i % w, b = i / w | 0; px.push(i);
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const c = a + dx, d = b + dy, j = d * w + c; if (c >= x0 && c <= x1 && d >= y0 && d <= y1 && !visto.has(j) && rd[j] >= 26) { visto.add(j); cola.push(j); } }
+        }
+        const xs = px.map((i) => i % w), ys = px.map((i) => i / w | 0);
+        const q = { tipo: 2, clase: 2, px, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+        q.an = q.x1 - q.x0 + 1; q.al = q.y1 - q.y0 + 1;
+        if (!sirve(q) || px.filter((i) => usados.has(i)).length > px.length * 0.8) continue;
+        const t = px.map((i) => [p[i * 4], p[i * 4 + 1], p[i * 4 + 2]]).sort((a, b) => lum(...b) - lum(...a)).slice(0, Math.max(3, px.length * 0.4 | 0));
+        q.color = [0, 1, 2].map((c) => t.reduce((a, z) => a + z[c], 0) / t.length);
+        texto.push(q);
+      }
+    };
+    grupos.filter((g) => g.r.length >= 4 && g.centrado && g.y1 < corte && g.x1 - g.x0 < w * 0.42 && g.alto < 20 && g.r.some((q) => texto.includes(q))).forEach((g) => {
+      const cx = w / 2;
+      finos(linea, cx - w * 0.32, g.y0 - 9, cx + w * 0.32, g.y1 + 9, (q) => (q.al <= 5 && q.an >= 16 && Math.abs((q.y0 + q.y1 - g.y0 - g.y1) / 2) < 6) || (q.x0 < g.x0 && q.x1 > g.x1 && q.y0 < g.y0 && q.y1 > g.y1 && q.px.length < q.an * q.al * 0.4));
+    });
+    if (enLista.length > 1 && !tarjeta) {
+      const L = caja(enLista.flatMap((g) => g.r));
+      finos(rg, L.x0 - 95, L.y0 - 4, L.x0 - 6, L.y1 + (texto.some((q) => q.clase === 0 && Math.abs(q.x0 - L.x0) < 14 && q.y0 > L.y1 && q.y0 < L.y1 + 45) ? 62 : 14), (q) => q.px.length > 5 && q.al < 60);
+    }
+    // El amarillo toma la sombra del renglón más cercano.
+    const conFila = texto.filter((q) => q.fila);
+    texto.forEach((q) => {
+      if (q.clase === 0) q.luz = false; else if (q.clase === 1) q.luz = q.fila.luz;
+      else { let d = 1e9; q.luz = false; conFila.forEach((o) => { const e = Math.max(0, o.y0 - q.y1, q.y0 - o.y1) * 3 + Math.max(0, o.x0 - q.x1, q.x0 - o.x1); if (e < d) { d = e; q.luz = o.fila.luz; } }); }
+    });
+
+    // Recorte fino a tamaño completo: cuánto de cada píxel es letra y cuánto es fondo.
+    const M = W * H, esc = W / w;
+    const g0 = document.createElement("canvas"); g0.width = W; g0.height = H;
+    const gx = g0.getContext("2d", { willReadFrequently: true });
+    gx.drawImage(img, 0, 0, W, H);
+    const I = gx.getImageData(0, 0, W, H).data;
+    const suma = (a, r) => { // suma en ventana cuadrada
+      const t = new Float32Array(M), o = new Float32Array(M);
+      for (let y = 0; y < H; y++) { let s = 0; const b = y * W; for (let x = -r; x < W; x++) { if (x + r < W) s += a[b + x + r]; if (x - r - 1 >= 0) s -= a[b + x - r - 1]; if (x >= 0) t[b + x] = s; } }
+      const s = new Float32Array(W);
+      for (let y = -r; y < H; y++) for (let x = 0; x < W; x++) { if (y + r < H) s[x] += t[(y + r) * W + x]; if (y - r - 1 >= 0) s[x] -= t[(y - r - 1) * W + x]; if (y >= 0) o[y * W + x] = s[x]; }
+      return o;
+    };
+    const total = new Float32Array(M), col = [new Float32Array(M), new Float32Array(M), new Float32Array(M)];
+    const clara = new Float32Array(M);
+    [0, 2, 1].forEach((c) => {
+      const lista = texto.filter((q) => q.clase === c);
+      if (!lista.length) return;
+      const nuc = new Float32Array(M);
+      lista.forEach((q) => { q.px.forEach((i) => { const X = (i % w) * esc | 0, Y = (i / w | 0) * esc | 0; for (let a = 0; a < esc; a++) for (let b = 0; b < esc; b++) { const z = (Y + a) * W + X + b; nuc[z] = 1; if (q.luz) clara[z] = 1; } }); });
+      const zona = suma(nuc, 5), lejos = nuc.map((_, i) => (zona[i] > 0 ? 0 : 1)), dentroN = suma(nuc, 1).map((v) => (v > 8.5 ? 1 : 0));
+      const pF = suma(dentroN, 6), pF2 = suma(nuc, 6), pB = suma(lejos, 9), pB2 = suma(lejos, 40);
+      const F = [], B = [];
+      for (let k = 0; k < 3; k++) {
+        const canal = new Float32Array(M); for (let i = 0; i < M; i++) canal[i] = I[i * 4 + k];
+        const f = suma(canal.map((v, i) => v * dentroN[i]), 6), f2 = suma(canal.map((v, i) => v * nuc[i]), 6);
+        const b = suma(canal.map((v, i) => v * lejos[i]), 9), b2 = suma(canal.map((v, i) => v * lejos[i]), 40);
+        F.push(f.map((v, i) => (pF[i] > 3 ? v / pF[i] : f2[i] / Math.max(1, pF2[i]))));
+        B.push(b.map((v, i) => (pB[i] > 12 ? v / pB[i] : b2[i] / Math.max(1, pB2[i]))));
+      }
+      for (let i = 0; i < M; i++) {
+        if (!zona[i]) continue;
+        let n = 0, d = 0;
+        for (let k = 0; k < 3; k++) { const e = F[k][i] - B[k][i]; n += (I[i * 4 + k] - B[k][i]) * e; d += e * e; }
+        let al = d < 400 ? nuc[i] : n / d;
+        al = Math.max(0, Math.min(1, (al - 0.16) / 0.68));
+        if (!al) continue;
+        const antes = total[i], ahora = Math.min(1, antes + al);
+        for (let k = 0; k < 3; k++) { const v = al > 0.97 ? I[i * 4 + k] : F[k][i]; col[k][i] = (col[k][i] * antes + v * al) / (antes + al); }
+        total[i] = ahora;
+      }
+    });
+    const letrasC = document.createElement("canvas"); letrasC.width = W; letrasC.height = H;
+    const lx = letrasC.getContext("2d"), ld = lx.createImageData(W, H);
+    for (let i = 0; i < M; i++) { for (let k = 0; k < 3; k++) ld.data[i * 4 + k] = col[k][i]; ld.data[i * 4 + 3] = total[i] * 255; }
+    lx.putImageData(ld, 0, 0);
+
+    // Sombra nueva, suave y pareja: oscura para letras claras, luz blanca para letras oscuras.
+    const capa = document.createElement("canvas"); capa.width = W; capa.height = H;
+    const k = capa.getContext("2d");
+    const zonaLuz = suma(clara, 7);
+    [true, false].forEach((luz) => {
+      const sil = document.createElement("canvas"); sil.width = W; sil.height = H;
+      const sx = sil.getContext("2d"), sd = sx.createImageData(W, H), rgb = luz ? [255, 255, 255] : [4, 14, 28];
+      let hay = false;
+      for (let i = 0; i < M; i++) if (total[i] && zonaLuz[i] > 0 === luz) { hay = true; for (let j = 0; j < 3; j++) sd.data[i * 4 + j] = rgb[j]; sd.data[i * 4 + 3] = total[i] * 255; }
+      if (!hay) return;
+      sx.putImageData(sd, 0, 0);
+      (luz ? [[70, 1, 2], [26, 0.9, 1], [8, 0.8, 1]] : [[80, 1, 2], [26, 0.7, 1], [7, 0.75, 1]]).forEach(([r, a, n]) => {
+        k.filter = "blur(" + r + "px)"; k.globalAlpha = a;
+        for (let j = 0; j < n; j++) k.drawImage(sil, 0, luz ? 0 : 3);
+      });
+    });
+    k.filter = "none"; k.globalAlpha = 1;
+    if (tarjeta) {
+      const t = tarjeta;
+      k.save(); k.beginPath(); k.roundRect(t.x0 * esc, t.y0 * esc, (t.x1 - t.x0) * esc, (t.y1 - t.y0) * esc, 44); k.clip(); k.drawImage(img, 0, 0, W, H); k.restore();
+    }
+    k.drawImage(letrasC, 0, 0);
+    return { capa, pie };
   }
   async function generarVideoCorto(dia, avisar) {
     const W = 1080, H = 1920, FPS = 30, DUR = 10;
@@ -794,9 +1134,12 @@
     avisar("Leyendo la imagen vertical…");
     const imagen = await cargarImagenCORS(dia.imagenCompartir);
     const banner = await cargarImagen(BANNER_VIDEO);
+    avisar("Separando el texto…");
+    await new Promise((r) => setTimeout(r, 30));
     const texto = capaDeTexto(imagen, W, H);
     let fondo = null, sinFondo = "";
     try {
+      if (!texto) throw new Error("no se reconoció el texto de la imagen");
       if (!dia.videoActual) throw new Error("no hay video asignado");
       avisar("Cargando el video de fondo…");
       fondo = await cargarFondo(dia.videoActual);
@@ -811,29 +1154,10 @@
     const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext("2d");
     const fade = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
-    // Contraste: panel de luz blanca suave que cubre todo el bloque de texto
-    // (elíptico, más fuerte en el centro) + halo blanco alrededor de cada letra.
-    const cy = H * 0.345;
-    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    [[0, .93], [.45, .85], [.7, .55], [.88, .22], [1, 0]].forEach(([o, a]) => glow.addColorStop(o, "rgba(255,255,255," + a + ")"));
-    // Fuerza del panel según qué tan claro es el fondo detrás del texto.
-    let fuerza = 1;
-    if (fondo && fondo.videoWidth) {
-      const m = document.createElement("canvas"); m.width = 32; m.height = 56;
-      const mx = m.getContext("2d", { willReadFrequently: true });
-      const k0 = Math.max(32 / fondo.videoWidth, 56 / fondo.videoHeight);
-      mx.drawImage(fondo, (32 - fondo.videoWidth * k0) / 2, (56 - fondo.videoHeight * k0) / 2, fondo.videoWidth * k0, fondo.videoHeight * k0);
-      const px = mx.getImageData(0, 8, 32, 22).data; let suma = 0;
-      for (let i = 0; i < px.length; i += 4) suma += (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) / 255;
-      const lum = suma / (px.length / 4);
-      fuerza = 0.45 + 0.55 * Math.max(0, Math.min(1, (0.6 - lum) / 0.4));
-    }
-    const halo = document.createElement("canvas"); halo.width = W; halo.height = H;
-    const hx = halo.getContext("2d");
-    hx.shadowColor = "rgba(255,255,255,1)"; hx.shadowBlur = 16;
-    for (let i = 0; i < 4; i++) hx.drawImage(texto, 0, 0);
-    const bw = Math.round(690 / 941 * W), bh = banner ? bw * banner.height / banner.width : 0;
-    const by = Math.round(1486 / 1672 * H);
+    // El pie de marca va donde lo tiene la imagen, con el identificador original.
+    const pie = (texto && texto.pie) || { ancho: 690 / 941, cy: 0.91 };
+    const bw = Math.round(pie.ancho * W), bh = banner ? bw * banner.height / banner.width : 0;
+    const by = Math.round(pie.cy * H - bh / 2);
 
     function dibujar(t) {
       ctx.globalAlpha = 1;
@@ -842,12 +1166,13 @@
         const w = fondo.videoWidth * k, h = fondo.videoHeight * k;
         ctx.drawImage(fondo, (W - w) / 2, (H - h) / 2, w, h);
         const a = fade(t, 0, 1.2);
-        ctx.globalAlpha = a * fuerza;
-        ctx.save(); ctx.translate(W / 2, cy); ctx.scale(W * 0.66, H * 0.30); ctx.fillStyle = glow; ctx.fillRect(-2, -2, 4, 4); ctx.restore();
         ctx.globalAlpha = a;
-        ctx.drawImage(halo, 0, 0);
-        ctx.drawImage(texto, 0, 0);
-        if (banner) ctx.drawImage(banner, (W - bw) / 2, by, bw, bh);
+        ctx.drawImage(texto.capa, 0, 0);
+        if (banner) {
+          ctx.shadowColor = "rgba(4,14,28,.55)"; ctx.shadowBlur = 26;
+          ctx.drawImage(banner, (W - bw) / 2, by, bw, bh);
+          ctx.shadowColor = "transparent"; ctx.shadowBlur = 0;
+        }
         ctx.globalAlpha = 1;
       } else {
         ctx.drawImage(imagen, 0, 0, W, H); // sin video de fondo: la imagen tal cual
